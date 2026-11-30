@@ -379,6 +379,9 @@ function siteFeed(inputs, asOf) {
   };
 }
 
+/** Review status the plan check gives extra practice work it moves to OYO (same text as PLAN_EXTRA_REVIEW in PlanFlags.gs). */
+var FEED_EXTRA_REVIEW = 'Extra work, OYO';
+
 /**
  * Adds results to each site session: every logged entry whose planned session
  * (plannedFor; make-ups use the missed date) falls in the week, checked against
@@ -393,7 +396,7 @@ function feedWeekResults_(sessions, inputs, start) {
   var ivByEntry = {};
   (inputs.intervals || []).forEach(function (iv) { (ivByEntry[iv['Entry ID']] = ivByEntry[iv['Entry ID']] || []).push(iv); });
   var bestOf = plannedBestAll(inputs.entries, squadOf, inputs.schedule, inputs.workouts, ivByEntry);   // ties go in the order done
-  sessions.forEach(function (sn) { sn.results = []; });
+  sessions.forEach(function (sn) { sn.results = []; sn.extraWork = []; });
   inputs.entries.forEach(function (e) {
     if (!isDate_(e.Date) || !(e['Athlete ID'] in squadOf) || feedRejected_(e) || feedPending_(e) || String(e.Status) === 'Out') return;
     var best = (e['Entry ID'] in bestOf) ? bestOf[e['Entry ID']] : plannedBest(e, squadOf[e['Athlete ID']], inputs.schedule, inputs.workouts, ivByEntry[e['Entry ID']] || []);
@@ -430,6 +433,18 @@ function feedWeekResults_(sessions, inputs, start) {
           : { n: r.n, splitS: null, status: isRun ? r.status : '' };
       })
     });
+  });
+  // Extra practice work the plan check moved to OYO (PLAN_EXTRA_REVIEW) still counts toward that day's workout
+  // minutes on the coach's Week results (David, 2026-11-30): "75:00 of 60:00 (+15:00)". Attached to the first
+  // workout that day where the athlete has a result. Minutes only, no splits.
+  inputs.entries.forEach(function (e) {
+    if (String(e['Review status'] || '') !== FEED_EXTRA_REVIEW || String(e['Session type']) !== 'OYO' || !isDate_(e.Date)) return;
+    var id = String(e['Athlete ID']), day = dayKey_(e.Date), sec = feedNum_(e['Work s']) || 0;
+    if (!sec) return;
+    var host = sessions.filter(function (x) {
+      return x.day === day && x.results.some(function (r) { return r.athleteId === id; });
+    })[0];
+    if (host) host.extraWork.push({ athleteId: id, workS: sec });
   });
 }
 

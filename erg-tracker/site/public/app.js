@@ -975,7 +975,7 @@ function teamResults(s, today) {
     ${s.results.map((x) => {
       const avg = x.result ? avgSplit(x.result) : null;
       // On a phone the status sits under the name (st-inline) and its own column hides, so nothing scrolls sideways.
-      const mins = x.result && x.doneS ? `<span class="pill ${s.plannedS ? (x.doneS + 1 >= s.plannedS ? 'good' : 'warn') : ''}" title="Minutes done for this workout, all pieces and machines">${fmtClock(x.doneS)}${s.plannedS ? ' of ' + fmtClock(s.plannedS) : ''}</span> ` : '';
+      const mins = x.result && x.doneS ? `<span class="pill ${s.plannedS ? (x.doneS + 1 >= s.plannedS ? 'good' : 'warn') : ''}" title="Minutes done for this workout, all pieces and machines">${fmtClock(x.doneS)}${s.plannedS ? ' of ' + fmtClock(s.plannedS) : ''}${s.plannedS && x.doneS > s.plannedS + 59 ? ' (+' + fmtClock(x.doneS - s.plannedS) + ')' : ''}</span> ` : '';
       const st = x.result ? mins + resultPills(x.result) : x.notDone ? '<span class="pill warn">Not done</span>' : `<span class="muted small">${ahead ? '' : 'Not logged'}</span>`;
       return `<tr data-name="${esc(x.name.toLowerCase())}" data-speed="${avg === null ? '' : avg}" data-target="${(() => { const t = targetPace(x.targets); return t === null ? '' : t; })()}"><td class="r rank muted"></td><td><a href="#/athlete/${esc(x.id)}">${esc(x.name)}</a><div class="st-inline">${st}</div></td>
       <td class="st-col">${st}</td>

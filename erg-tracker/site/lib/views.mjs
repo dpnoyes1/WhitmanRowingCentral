@@ -733,7 +733,7 @@ export function weekView(feed, today, id = null, opts = {}) {
           const t = (s.athletes || []).find((x) => x.athlete === r.name);
           const result = of(r.id);
           // Minutes done for this workout, pooled over every piece and machine she logged for it (David, 2026-11-30).
-          const doneS = (s.results || []).filter((x) => x.athleteId === r.id).reduce((n, x) => n + (x.workS || 0), 0);
+          const doneS = [...(s.results || []), ...(s.extraWork || [])].filter((x) => x.athleteId === r.id).reduce((n, x) => n + (x.workS || 0), 0);
           return { ...athleteSummary(r), result, doneS: result ? Math.round(doneS) : null, notDone: !result && day < today && !WARM_COOL.test(s.workout || '') && loggedOn(day).has(r.id), targets: t ? t.targets.map((x) => x.target || null) : [] };
         });
       }

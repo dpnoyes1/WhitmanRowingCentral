@@ -844,6 +844,18 @@ test('week results: her own vs goal; coaches see everyone and last week', async 
   const prev = weekView(feed, TODAY, null, { offset: -1, results: 'all' });
   assert.strictEqual(prev.weekStart, '2026-10-12');
   assert.ok(prev.days.flatMap((d) => d.sessions).some((s) => s.results.some((x) => x.result)), 'last week has results');
+  // Minutes done: pooled over every piece, plus extra work the plan check moved to OYO (David, 2026-11-30).
+  {
+    const sess = s0, who = sess.results.find((x) => x.result).id;
+    assert.ok(sess.plannedS === null || sess.plannedS > 0);
+    const mine = (sess.results.find((x) => x.id === who) || {}).doneS;
+    const fed = JSON.parse(JSON.stringify(feed));
+    const fs = fed.weeks.flatMap((w) => w.sessions).find((x) => x.day === all.days[0].day && x.workout === s0.workout);
+    fs.results.push({ ...fs.results.find((r) => r.athleteId === who), workS: 600 });
+    fs.extraWork = [{ athleteId: who, workS: 900 }];
+    const again = weekView(fed, TODAY, null, { results: 'all' }).days[0].sessions[0].results.find((x) => x.id === who).doneS;
+    assert.strictEqual(again, mine + 600 + 900, 'every piece and moved extra work add up');
+  }
   // Two workouts on a past day, only one logged: the other is "Not done" (David, 2026-11-17).
   const pastWeek = (feed.weeks || []).find((w) => w.sessions.some((x) => x.day < TODAY && (x.results || []).some((y) => y.athleteId === rower.id)));
   const loggedS = pastWeek.sessions.find((x) => x.day < TODAY && (x.results || []).some((y) => y.athleteId === rower.id));
