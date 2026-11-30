@@ -1010,3 +1010,11 @@ input[type="file"]::file-selector-button { font: inherit; border: 1px solid var(
 .logfor .lf-dims .f { white-space: nowrap; }
 th.wtd[data-tip] { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 @media (max-width: 340px) { #workout-list table { font-size: .68rem; } #workout-list th, #workout-list td { padding: 6px 2px; } }
+
+/* Collapsible athlete-page boxes */
+.fold-head { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+.fold.is-open > .fold-head { margin-bottom: 12px; }
+.fold-head:focus-visible { outline: 2px solid var(--accent, #74b0da); outline-offset: 4px; border-radius: 6px; }
+.fold-head .chev { flex: none; width: 10px; height: 10px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); margin: -4px 4px 0 0; opacity: .7; transition: transform .15s; }
+.fold.is-open > .fold-head .chev { transform: rotate(-135deg); margin-top: 4px; }
+.fold-body[hidden] { display: none; }
