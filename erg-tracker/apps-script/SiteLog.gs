@@ -163,6 +163,7 @@ function processSiteLog_(body) {
     var squads = {};
     roster.forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
     var flagged = planFlagsAfterSave_(result.entry, squads);
+    if (!athleteIncompleteMsgsOn_(getSettings())) flagged = false;   // athlete reply stays quiet; coaches were still told (David, 2026-11-30)
     return { status: 'ok', entryId: result.entry['Entry ID'], flagged: flagged, athlete: name, test: result.benchmark ? result.benchmark.Test : '', sessionType: result.entry['Session type'], photo: photoState };
   } catch (err) {
     logChange_({ Who: 'site', Tab: '(site log)', 'Row ID': String(body.requestId || ''), Note: 'SITE LOG ERROR: ' + err.message });

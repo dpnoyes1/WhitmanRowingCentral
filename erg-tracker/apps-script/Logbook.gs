@@ -353,7 +353,7 @@ function processLogbookResult_(body) {
       var squads = {};
       readObjects_(TABS.ROSTER).forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
       out.flagged = planFlagsAfterSave_(rows.entry, squads);
-      if (out.flagged && !existing) slack = logbookFlagNotice(rows.entry, roster, out.flagged === 'Missed');
+      if (out.flagged && !existing && athleteIncompleteMsgsOn_(getSettings())) slack = logbookFlagNotice(rows.entry, roster, out.flagged === 'Missed');
     }
     if (slack) out.slack = slack;
     return out;

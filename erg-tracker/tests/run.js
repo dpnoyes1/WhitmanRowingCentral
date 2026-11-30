@@ -1149,6 +1149,9 @@ test('incomplete workouts (David, 2026-11-17): stopped early, best of several wo
   const ros = { 'Slack member ID': 'UFAKE01' };
   assert.ok(/under half of the planned workout. It counts as Completed/.test(g.logbookFlagNotice({ Date: '' }, ros, true).notice), 'Logbook DM says under half, still Completed');
   assert.ok(/counts as Completed for now/.test(g.logbookFlagNotice({ Date: '' }, ros, false).notice));
+  assert.strictEqual(g.athleteIncompleteMsgsOn_({}), false, 'athlete incomplete messages are off unless Settings says on');
+  assert.strictEqual(g.athleteIncompleteMsgsOn_({ 'athlete.incomplete_msgs': 'off' }), false);
+  assert.strictEqual(g.athleteIncompleteMsgsOn_({ 'athlete.incomplete_msgs': 'On' }), true);
   const onlyWarm = wf([eW], ivW);
   assert.deepStrictEqual(onlyWarm[0].entryIds, ['EW'], 'only the warm-up logged: it carries the day\'s Modified mark');
   assert.ok(/Not logged: 40 min steady, 20 min steady|Not logged: .*40/.test(onlyWarm[0].flag), onlyWarm[0].flag);

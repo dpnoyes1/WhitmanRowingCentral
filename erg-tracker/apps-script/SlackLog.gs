@@ -236,6 +236,7 @@ function slackSave_(body, rid, dedupe, typedName, makeAnswers, hooks) {
     var squads = {};
     roster.forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
     var flagged = planFlagsAfterSave_(result.entry, squads);
+    if (!athleteIncompleteMsgsOn_(getSettings())) flagged = false;   // athlete reply stays quiet; coaches were still told (David, 2026-11-30)
     var e = result.entry;
     return { status: 'ok', entryId: e['Entry ID'], athlete: String(athlete.Name).trim(), sessionType: e['Session type'], entryStatus: e.Status,
       activity: e.Activity || '', pieces: result.intervals.length, flagged: flagged, test: result.benchmark ? result.benchmark.Test : '',
