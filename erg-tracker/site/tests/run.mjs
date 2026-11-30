@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as S from '../lib/stats.mjs';
-import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView } from '../lib/views.mjs';
+import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, totalMinutesView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView } from '../lib/views.mjs';
 import * as A from '../lib/auth.mjs';
 import { getFeed, clearFeedCache, refreshFeed } from '../lib/feed.mjs';
 import { handle } from '../functions/api.mjs';
@@ -530,6 +530,19 @@ test('OYO board: everyone, sorted by share of Required, statuses match goals', (
     if (i) assert.ok(r.minutes / r.required <= v.rowers[i - 1].minutes / v.rowers[i - 1].required + 1e-9);
   });
   assert.strictEqual(v.lastWeekStart, '2026-10-12');
+});
+
+test('Total minutes: practice + OYO + make-ups, season covers the week, ranked by season weighted', () => {
+  const v = totalMinutesView(feed, TODAY);
+  assert.strictEqual(v.rowers.length, 30);
+  v.rowers.forEach((r, i) => {
+    assert.ok(Math.abs(r.season.practice + r.season.oyo - r.season.weighted) <= 1, 'practice + OYO = weighted');
+    assert.ok(r.season.weighted >= r.week.weighted && r.season.raw >= r.week.raw);
+    if (i) assert.ok(r.season.weighted <= v.rowers[i - 1].season.weighted);
+  });
+  assert.ok(v.rowers.some((r) => r.season.weighted > 0));
+  const o = oyoView(feed, TODAY);
+  v.rowers.forEach((r) => assert.ok(r.week.oyo + 1 >= o.rowers.find((x) => x.id === r.id).minutes, 'week OYO matches the OYO board'));
 });
 
 test('own-page GMS: next star in time or meters, never weight', () => {

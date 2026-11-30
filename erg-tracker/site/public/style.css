@@ -1006,3 +1006,9 @@ input[type="file"]::file-selector-button { font: inherit; border: 1px solid var(
 /* Log activity: Distance, Unit and Time sit on one line with the boxes level (David, 2026-11-25). */
 .logfor .lf-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .logfor .lf-dims .f { white-space: nowrap; }
+
+/* Total minutes page (David, 2026-11-30) */
+.toggles { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.toggles .seg button { min-height: 40px; }
+.min-row .pill { min-width: 64px; text-align: center; }
+@media (max-width: 560px) { .toggles { display: grid; grid-template-columns: 1.25fr 1fr; } .toggles .seg { display: flex; } .toggles .seg button { flex: 1; white-space: nowrap; padding-left: 8px; padding-right: 8px; } }

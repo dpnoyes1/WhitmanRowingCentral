@@ -1718,6 +1718,34 @@ async function showOyo() {
   render();
 }
 
+async function showMinutes() {
+  const v = await api('/api/minutes');
+  setNav('minutes');
+  let which = 'season', kind = 'weighted';
+  const mine = me();
+  const render = () => {
+    const val = (r) => r[which][kind];
+    const rows = v.rowers.slice().sort((x, y) => val(y) - val(x) || x.name.localeCompare(y.name));
+    if (mine) rows.sort((x, y) => (y.id === mine.id) - (x.id === mine.id));
+    const max = Math.max(1, ...rows.map(val));
+    const sum = rows.reduce((n, r) => n + val(r), 0);
+    const avg = rows.length ? sum / rows.length : 0;
+    const prac = rows.reduce((n, r) => n + r[which].practice, 0), oyo = rows.reduce((n, r) => n + r[which].oyo, 0);
+    app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">${which === 'season' ? `Since ${fmtDate(v.seasonStart, { month: 'short', day: 'numeric' })}` : `Week of ${fmtDate(v.weekStart, { month: 'short', day: 'numeric' })}`} · practice + make-ups + OYO</div><h1>Total minutes</h1></div></div>
+      <div class="toggles"><div class="seg" role="group" aria-label="Period"><button data-p="season" aria-pressed="${which === 'season'}">Season</button><button data-p="week" aria-pressed="${which === 'week'}">This week</button></div>
+      <div class="seg" role="group" aria-label="Minutes"><button data-k="weighted" aria-pressed="${kind === 'weighted'}">Weighted</button><button data-k="raw" aria-pressed="${kind === 'raw'}">Raw</button></div></div>
+      <div class="tiles">${tile('Team average', fmtMin(avg), kind === 'weighted' ? 'weighted minutes' : 'raw minutes')}${tile('Team total', fmtMin(sum))}${kind === 'weighted' ? tile('Practice', fmtMin(prac), 'team, weighted') + tile('OYO', fmtMin(oyo), 'team, weighted') : ''}</div>
+      <div class="card">${rows.map((r) => `<div class="oyo-row min-row${mine && mine.id === r.id ? ' me' : ''}"><div class="oyo-who"><a class="nm" href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>
+          ${kind === 'weighted' ? `<div class="sub"><span>Practice ${fmtMin(r[which].practice)}</span> · <span>OYO ${fmtMin(r[which].oyo)}</span></div>` : ''}</div>
+          <div class="meter slim"><div class="fill" style="width:${(100 * val(r)) / max}%"></div></div>
+          <span class="pill a">${fmtMin(val(r))}</span></div>`).join('')}</div>${footer(v.meta)}`;
+    app.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => { which = b.dataset.p; render(); }; });
+    app.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => { kind = b.dataset.k; render(); }; });
+    wireFooter();
+  };
+  render();
+}
+
 function bestsTable(v) {
   if (!v.bests.length) return '<p class="empty">No 2k or 20\u2019 test yet.</p>';
   // Split under the season result and date under the all-time result, so it fits a phone (David, 2026-10-28).
@@ -2143,6 +2171,7 @@ async function route() {
     if (page === 'balance' && isCoach()) return await showBalance();
     if (page === 'settings' && isCoach()) return await showSettings();
     if (page === 'oyo') return await showOyo();
+    if (page === 'minutes') return await showMinutes();
     if (page === 'athlete' && arg) return await showAthlete(decodeURIComponent(arg));
     if (page === 'workout' && arg) return await showWorkout(decodeURIComponent(arg));
     const m = me();

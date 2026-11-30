@@ -2,7 +2,7 @@ import { liveSession } from '../lib/auth.mjs';
 import { getFeed } from '../lib/feed.mjs';
 import { todayIn } from '../lib/stats.mjs';
 import { callSheet } from '../lib/slack.mjs';
-import { teamView, teamSplitsView, notLoggedView, athleteView, leaderboardsView, starsView, oyoView, weekView, insightsView, lineupsView, completionView, markDays, workoutView, balanceView, logbookMissingView, LOGBOOK_MISSING_FROM } from '../lib/views.mjs';
+import { teamView, teamSplitsView, notLoggedView, athleteView, leaderboardsView, starsView, oyoView, totalMinutesView, weekView, insightsView, lineupsView, completionView, markDays, workoutView, balanceView, logbookMissingView, LOGBOOK_MISSING_FROM } from '../lib/views.mjs';
 import * as C2 from '../lib/concept2.mjs';
 import { displayNames, shortenNames } from '../lib/names.mjs';
 
@@ -64,6 +64,7 @@ export async function handle(req, envFn, deps = {}) {
   // 100m / 2k / 20' watts balance beside Paul's Law: coaches only, nothing for athletes (David, 2026-10-27).
   if (path === '/api/balance') return who.kind === 'team' ? json({ ...balanceView(data, today), meta }) : json({ error: 'Coaches only.' }, 403);
   if (path === '/api/oyo') return json({ ...oyoView(data, today), meta });
+  if (path === '/api/minutes') return json({ ...totalMinutesView(data, today), meta });
   // Results vs goal: an athlete sees only her own; coaches see everyone's and can look back a week.
   const coach = who.kind === 'team';
   const offset = coach && new URL(req.url).searchParams.get('week') === 'prev' ? -1 : 0;
@@ -126,4 +127,4 @@ function ownInsights(i) {
 
 export default (req) => handle(req, env);
 
-export const config = { path: ['/api/team', '/api/athlete/:id', '/api/workout/:id', '/api/photo/:id', '/api/leaderboards', '/api/stars', '/api/oyo', '/api/insights', '/api/completion', '/api/lineups', '/api/balance', '/api/week', '/api/week/:id', '/api/session'], method: 'GET' };
+export const config = { path: ['/api/team', '/api/athlete/:id', '/api/workout/:id', '/api/photo/:id', '/api/leaderboards', '/api/stars', '/api/oyo', '/api/minutes', '/api/insights', '/api/completion', '/api/lineups', '/api/balance', '/api/week', '/api/week/:id', '/api/session'], method: 'GET' };
