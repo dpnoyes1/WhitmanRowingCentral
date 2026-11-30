@@ -471,10 +471,10 @@ async function showTeam() {
           `<button data-sq="${k}" aria-pressed="${k === squad}">${k === 'all' ? 'All' : k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div></div>
       ${teamTodayCard(wk, squad)}
       <div class="grid">
-        ${tile('Practice completion', w.completionPct === null ? '–' : w.completionPct + '%', `${w.practicesDone} of ${w.practicesExpected} this week`)}
-        ${tile('Season completion', g.season.completionPct === null ? '–' : g.season.completionPct + '%', 'since Jul 1')}
-        ${tile('Training this week', fmtMin(w.avgPerRower), 'average per rower')}
-        ${tile('OYO goal met', `${w.oyoMetRequired}/${g.rowers}`, `${w.oyoElite} at Elite · ${w.oyoLogged} logged OYO`)}
+        ${tile('Practice Completion', w.completionPct === null ? '–' : w.completionPct + '%', `${w.practicesDone} of ${w.practicesExpected} this week`)}
+        ${tile('Season Completion', g.season.completionPct === null ? '–' : g.season.completionPct + '%', 'since Jul 1')}
+        ${tile('Training This Week', fmtMin(w.avgPerRower), 'average per rower')}
+        ${tile('OYO Goal Met', `${w.oyoMetRequired}/${g.rowers}`, `${w.oyoElite} at Elite · ${w.oyoLogged} logged OYO`)}
       </div>
       ${(() => {
         const weekly = `<div class="card"><h2>Weekly Training</h2><p class="muted small">Average per rower, weighted minutes</p>
@@ -601,11 +601,11 @@ async function showAthlete(id) {
         <div class="mark" style="left:${(100 * a.oyoElite) / oyoMax}%"><span>Elite ${a.oyoElite}m</span></div>
       </div></div>
     <div class="grid">
-      ${tile('Practices this week', `${w.practicesDone}/${w.practicesExpected}`, fmtMin(w.practiceMin) + ' weighted')}
-      ${tile('Season completion', s.completionPct === null ? '–' : s.completionPct + '%', `${s.practicesDone} of ${s.practicesExpected}${s.makeupsDone ? ` · ${s.makeupsDone} make-up${s.makeupsDone > 1 ? 's' : ''}` : ''}${s.partials === undefined ? '' : `<br>${s.partials} partial${s.partials === 1 ? '' : 's'}`}`)}
-      ${tile('Practice streak', v.streaks.practices, 'in a row')}
-      ${tile('OYO goal streak', v.streaks.oyoWeeks, v.streaks.oyoWeeks === 1 ? 'week' : 'weeks in a row')}
-      ${tile('Season training', fmtMin(s.trainingMin).replace(/m$/, ' min'), fmtNum(s.meters) + ' meters')}
+      ${tile('Practices This Week', `${w.practicesDone}/${w.practicesExpected}`, fmtMin(w.practiceMin) + ' weighted')}
+      ${tile('Season Completion', s.completionPct === null ? '–' : s.completionPct + '%', `${s.practicesDone} of ${s.practicesExpected}${s.makeupsDone ? ` · ${s.makeupsDone} make-up${s.makeupsDone > 1 ? 's' : ''}` : ''}${s.partials === undefined ? '' : `<br>${s.partials} partial${s.partials === 1 ? '' : 's'}`}`)}
+      ${tile('Practice Streak', v.streaks.practices, 'in a row')}
+      ${tile('OYO Goal Streak', v.streaks.oyoWeeks, v.streaks.oyoWeeks === 1 ? 'week' : 'weeks in a row')}
+      ${tile('Season Training', fmtMin(s.trainingMin).replace(/m$/, ' min'), fmtNum(s.meters) + ' meters')}
       ${v.insights ? monthTile(v.insights.month, v.today) : ''}
     </div>
     ${makeups}${madeUp}
@@ -720,7 +720,7 @@ async function showWorkout(id) {
       <div class="grid">
         ${tile('Minutes', fmtMin(w.minutes), `${fmtMin(w.weighted)} weighted`)}
         ${tile('Meters', w.meters ? fmtNum(w.meters) : '–', w.zone ? `Zone ${w.zone}` : 'No zone')}
-        ${w.drag ? tile('Drag factor', w.drag, 'from Logbook') : ''}
+        ${w.drag ? tile('Drag Factor', w.drag, 'from Logbook') : ''}
       </div>
       ${body}</div>
     ${w.photo ? `<div class="card"><h2>Erg Screen</h2>
@@ -742,7 +742,7 @@ function workSplits(list, rowErg, bike = false) {
 
 function monthTile(m, today) {
   const name = fmtDate(today, { month: 'long' });
-  return tile(`${name} so far`, m.pct === null ? '–' : m.pct + '%', `${m.done} of ${m.expected} practices logged`);
+  return tile(`${name} So Far`, m.pct === null ? '–' : m.pct + '%', `${m.done} of ${m.expected} practices logged`);
 }
 
 function loadNote(ins, coach) {
@@ -1222,7 +1222,7 @@ async function showStars() {
       <div class="seg" role="group" aria-label="Which results"><button type="button" data-w="season" aria-pressed="${which === 'season'}">Season Best</button><button type="button" data-w="life" aria-pressed="${which === 'life'}">Life Time Best</button></div></div>
       <div class="card gms-std"><b>Gold Medal Standard for Stotesbury Cup</b>
         <div class="gms-keys">${[5, 4, 3, 2, 1].map((n) => star(n, esc([v.starLabels[n], v.starPcts ? (n === 1 ? 'Any Test' : v.starPcts[n] + '%+') : ''].filter(Boolean).join(' · ')))).join('')}</div></div>
-      <div class="tiles">${tile('Average stars', avgStars === null ? '–' : avgStars.toFixed(1), `${tested.length} rowers`)}${tile('At 5 stars', tested.filter((r) => r.stars === 5).length, '100% of GMS or better')}${tile('No test yet', untested.length, 'this school year')}</div>
+      <div class="tiles">${tile('Average Stars', avgStars === null ? '–' : avgStars.toFixed(1), `${tested.length} rowers`)}${tile('At 5 Stars', tested.filter((r) => r.stars === 5).length, '100% of GMS or better')}${tile('No Test Yet', untested.length, 'this school year')}</div>
       <div class="card"><div class="table-wrap"><table class="gmsrank"><tr><th class="r">#</th><th>Athlete</th><th>Stars</th><th class="r">Combined</th><th class="r">2k %</th><th class="r">20' %</th><th>To next star</th><th class="r"><button type="button" class="linkish small" id="gms-all">${tested.length && tested.every((r) => open.has(r.id)) ? 'Collapse all' : 'Expand all'}</button></th></tr>
         ${tested.map((r, i) => `<tr class="gms-row"><td class="r rk">${i + 1}</td><td><a class="nm" href="#/athlete/${esc(r.id)}">${esc(r.name)}</a> <span class="muted small">${esc(r.squad)}</span></td>
           <td><span class="stars" role="img" aria-label="${starWord(r.stars)}">${starText(r.stars)}</span></td>
@@ -1268,8 +1268,8 @@ async function showInsights() {
   const noTest = v.rowers.filter((r) => miss2k(r) || miss20(r));
   const rowLink = (r, right) => `<div class="ins-row"><a href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}</a> <span class="muted small">${esc(r.squad)}</span><span class="r">${right}</span></div>`;
   const lb = v.logbook && v.logbook.active ? v.logbook : null;
-  const lbTile = lb ? tile('Missing Logbook account', lb.missing ? lb.missing.length : '–', lb.missing ? 'not connected to Concept2' : 'could not check') : '';
-  const alerts = `<div class="grid">${tile('Overreaching on OYO', over.length, `${v.overreachPct}% or more of Standard`)}${tile('Attendance under 80%', low.length, which === 'recent' ? `last ${v.attendanceRecent} practices` : 'this season')}${tile("Missing a test", noTest.length, "2k or 20' this school year")}${lbTile}</div>
+  const lbTile = lb ? tile('Missing Logbook Account', lb.missing ? lb.missing.length : '–', lb.missing ? 'not connected to Concept2' : 'could not check') : '';
+  const alerts = `<div class="grid">${tile('Overreaching on OYO', over.length, `${v.overreachPct}% or more of Standard`)}${tile('Attendance Under 80%', low.length, which === 'recent' ? `last ${v.attendanceRecent} practices` : 'this season')}${tile("Missing a Test", noTest.length, "2k or 20' this school year")}${lbTile}</div>
     <!-- Layout review (David, 2026-11-16): the short lists side by side, sized to their content; the long one full width below. -->
     <div class="cols ins-cols">
       <div class="card"><div class="ins-head"><h2>Attendance Under 80%</h2><div class="seg" role="group" aria-label="Attendance period"><button type="button" data-att="season" aria-pressed="${which === 'season'}">Season</button><button type="button" data-att="recent" aria-pressed="${which === 'recent'}">Past 2 weeks</button></div></div>
@@ -1500,7 +1500,7 @@ async function showCompletion() {
   const low = withPct.filter((r) => r.pct < 80).length;
   const open = rows.reduce((n, r) => n + r.cells.filter((c) => c === 'P').length, 0);
   app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><h1>Attendance</h1></div></div>
-    <div class="tiles">${tile('Team present', planned ? Math.round((100 * present) / planned) + '%' : '–')}${mine ? tile('Your make-ups open', own ? own.cells.filter((c) => c === 'P').length : 0) : `${tile('Under 80%', low)}${tile('Make-ups open', open)}`}</div>
+    <div class="tiles">${tile('Team Present', planned ? Math.round((100 * present) / planned) + '%' : '–')}${mine ? tile('Your Make-Ups Open', own ? own.cells.filter((c) => c === 'P').length : 0) : `${tile('Under 80%', low)}${tile('Make-Ups Open', open)}`}</div>
     ${isCoach() && v.markDays ? `<div class="card" id="mark-card"><h2>Change a Mark</h2>
       <p class="muted small">Fix a wrongly counted practice.</p>
       <div class="markform">
@@ -1629,7 +1629,7 @@ async function showBalance() {
     const so = (m, f) => (m.ratio === null ? dash : f(m));
     app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">Coaches only</div><h1>Balance</h1></div>
       <div class="bal-ctl">${seg('squad', squad, [['all', 'All'], ['varsity', 'Varsity'], ['novice', 'Novice']])}${seg('sort', sort, [['endurance', 'Endurance'], ['sprint', 'Sprint'], ['name', 'Name']])}</div></div>
-      <div class="tiles">${tile('All three tests', `${v.team.allThree}/${v.team.rowers}`, `last ${months} months`)}${tile("Team 20'", chg('20min'), chgSub('20min'))}${tile('Team 2k', chg('2000m'), chgSub('2000m'))}${tile('Team 100m', chg('100m'), chgSub('100m'))}</div>
+      <div class="tiles">${tile('All Three Tests', `${v.team.allThree}/${v.team.rowers}`, `last ${months} months`)}${tile("Team 20'", chg('20min'), chgSub('20min'))}${tile('Team 2k', chg('2000m'), chgSub('2000m'))}${tile('Team 100m', chg('100m'), chgSub('100m'))}</div>
       <div class="card bal-list${shown.some((r) => r.sprint) ? '' : ' no-sprint'}"><div class="bal-row bal-headrow"><span>Rower</span><span>Watts <span class="muted small">100m / 2k / 20'</span></span><span>Sprint lean</span><span>Endurance lean</span><span></span></div>
         ${shown.map((r) => `<div class="bal-row"><div class="bal-who"><a class="nm" href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}</a>
             <div class="sub muted small">${esc(r.squad)}${[r.sprint && r.sprint.tag, r.endurance && r.endurance.tag].filter(Boolean).map((t) => ` <span class="pill a">${t}</span>`).join('')}</div></div>
@@ -1701,7 +1701,7 @@ async function showOyo() {
     const breakWk = which === 'now' ? v.breakWeek : v.lastBreakWeek;
     app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">Week of ${fmtDate(which === 'now' ? v.weekStart : v.lastWeekStart, { month: 'short', day: 'numeric' })}${breakWk ? ' · break week goals' : ''}</div><h1>OYO</h1></div>
       <div class="seg" role="group"><button data-w="now" aria-pressed="${which === 'now'}">This week</button><button data-w="last" aria-pressed="${which === 'last'}">Last week</button></div></div>
-      <div class="tiles">${tile('Goal met, this week', `${metNow}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].required)}` : '')}${tile('Goal met, last week', `${metLast}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].lastWeek.required)}` : '')}${tile('At Elite', elite, rows.length ? `Elite ${fmtMin(rows[0].elite)}` : '')}${tile('Team average', fmtMin(avg), 'weighted minutes')}</div>
+      <div class="tiles">${tile('Goal Met, This Week', `${metNow}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].required)}` : '')}${tile('Goal Met, Last Week', `${metLast}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].lastWeek.required)}` : '')}${tile('At Elite', elite, rows.length ? `Elite ${fmtMin(rows[0].elite)}` : '')}${tile('Team Average', fmtMin(avg), 'weighted minutes')}</div>
       <div class="card">${rows.map((r) => {
         const left = Math.max(0, r.required - r.minutes);
         // Bars show percent of Required (the ranking measure), so they run largest to smallest down the list.
