@@ -4,7 +4,7 @@
 
 import {
   addDays, weekStart, schoolYearStart, rawMinutes, weightedMinutes, bucket, practiceRecord,
-  practiceStreak, openMakeups, pacingFor, teamRank, gmsSummary, weekMinutes, oyoStatus, oyoWeekStreak, zoneMinutes, daysBetween, personalBests,
+  practiceStreak, openMakeups, pacingFor, teamRank, gmsSummary, weekMinutes, oyoStatus, oyoWeekStreak, zoneMinutes, normZone, daysBetween, personalBests,
   resultValue, better, boardGroup, schoolYearLabel, TESTS, loadTrend, steadySplits, splitTrend, projected2k, monthConsistency, LOAD_JUMP_PCT, oyoGoals, isBreakWeek, meterTotal,
   balanceGap, balanceRatio, balanceMiddle, balanceLean, balanceTags, balanceTrend, balanceSentence, balanceTeamChange, balanceQuantile, BALANCE_MIN_TEAM, ruleSplits, wattsFromSplit, BALANCE_WINDOW_DAYS, BALANCE_HALF_LIFE_DAYS, BALANCE_WEAK_WEIGHT, BALANCE_TESTS
 } from './stats.mjs';
@@ -100,7 +100,7 @@ function roundZones(z) {
 
 function sessionRow(e, settings) {
   return {
-    id: e.id, date: e.date, type: e.type, status: e.status, activity: e.activity, mainSet: e.mainSet, zone: e.zone,
+    id: e.id, date: e.date, type: e.type, status: e.status, activity: e.activity, mainSet: e.mainSet, zone: normZone(e.zone, e.mainSet),
     makeupFor: e.makeupFor || '', minutes: round(rawMinutes(e)), weighted: round(weightedMinutes(e, settings)),
     meters: meterTotal(e) ? round(meterTotal(e)) : null, rpe: e.rpe, test: !!e.benchmarkId,
     // Drag factor shows only on workouts imported from Logbook (David, 2026-11-12).
@@ -727,10 +727,14 @@ export function weekView(feed, today, id = null, opts = {}) {
         });
       }
       if (results === 'all') {
+        // Planned work time, when every piece is timed (a distance piece has no minutes).
+        out.plannedS = s.pieces.length && s.pieces.every((p) => p.workS > 0) ? s.pieces.reduce((n, p) => n + p.workS, 0) : null;
         out.results = rowers.filter((r) => inSquadDay(s, r.squad, plan.sessions)).map((r) => {
           const t = (s.athletes || []).find((x) => x.athlete === r.name);
           const result = of(r.id);
-          return { ...athleteSummary(r), result, notDone: !result && day < today && !WARM_COOL.test(s.workout || '') && loggedOn(day).has(r.id), targets: t ? t.targets.map((x) => x.target || null) : [] };
+          // Minutes done for this workout, pooled over every piece and machine she logged for it (David, 2026-11-30).
+          const doneS = (s.results || []).filter((x) => x.athleteId === r.id).reduce((n, x) => n + (x.workS || 0), 0);
+          return { ...athleteSummary(r), result, doneS: result ? Math.round(doneS) : null, notDone: !result && day < today && !WARM_COOL.test(s.workout || '') && loggedOn(day).has(r.id), targets: t ? t.targets.map((x) => x.target || null) : [] };
         });
       }
       return out;

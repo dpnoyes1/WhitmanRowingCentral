@@ -143,7 +143,7 @@ function dropRetiredRosterColumns_(sheet) {
 /**
  * Settings rows nothing reads any more (cleanup 2026-11-01): the old OYO
  * Performance group, the pre-star-band GMS seconds, the UT2/UT1/AT/AN target
- * names (now Aerobic/Threshold/Anaerobic), and settings dropped earlier.
+ * names (now Aerobic/2k Threshold/20' Threshold/Anaerobic), and settings dropped earlier.
  */
 var RETIRED_SETTING_KEYS = [
   'default_warmup', 'spike_threshold_pct', 'modified_multiplier',
@@ -151,7 +151,9 @@ var RETIRED_SETTING_KEYS = [
   'oyo.standard.elite', 'oyo.break.elite',
   'gms.star1_s', 'gms.star2_s', 'gms.star3_s',
   'target.UT2.2000m', 'target.UT1.2000m', 'target.AT.2000m', 'target.AN.2000m',
-  'target.UT2.20min', 'target.UT1.20min', 'target.AT.20min', 'target.AN.20min'
+  'target.UT2.20min', 'target.UT1.20min', 'target.AT.20min', 'target.AN.20min',
+  // Threshold became 2k Threshold and 20' Threshold (2026-11-30); the new rows carry the same 75-80 and 95-100.
+  'target.Threshold.2000m', 'target.Threshold.20min'
 ];
 
 /** Pure: 1-based rows (header is row 1) whose key is retired, last first, so deleting them one by one stays correct. */

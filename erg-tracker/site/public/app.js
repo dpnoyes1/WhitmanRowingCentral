@@ -344,7 +344,7 @@ function weeklyChart(rows, caption, load = null, tall = false) {
 
 /** One 100% bar of minutes by zone, easy (Aerobic) to hard (Anaerobic). */
 function zoneBar(z) {
-  const zones = ['Aerobic', 'Threshold', 'Anaerobic'];
+  const zones = ['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic'];
   const total = zones.reduce((s, k) => s + (z[k] || 0), 0);
   if (!total) return '<p class="empty">No sessions logged yet.</p>';
   const seg = zones.map((k, i) => {
@@ -689,7 +689,7 @@ function makeFoldable(root) {
 
 // ---- my workouts: filter by zone and school year, click in for splits -----
 
-const WORKOUT_ZONES = ['Aerobic', 'Threshold', 'Anaerobic'];
+const WORKOUT_ZONES = ['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic'];
 const workoutFilter = { year: 'current', zone: '' };   // remembered while the page is open
 
 function workoutsCard(rows, yearStart) {
@@ -704,7 +704,7 @@ function workoutsCard(rows, yearStart) {
     <div id="workout-list">${workoutList(rows, yearStart)}</div></div>`;
 }
 
-/** Rows for the current filter. Zone filter is on the Zone tag (Aerobic, Threshold, Anaerobic). */
+/** Rows for the current filter. Zone filter is on the Zone tag (Aerobic, 2k Threshold, 20' Threshold, Anaerobic). */
 function workoutList(rows, yearStart) {
   const shown = rows.filter((r) => (workoutFilter.year === 'all' || r.date >= yearStart) && (!workoutFilter.zone || r.zone === workoutFilter.zone));
   if (!shown.length) return '<p class="muted">No workouts match these filters.</p>';
@@ -960,6 +960,9 @@ function avgSplit(r) {
  * no split last) or by target (average target pace, fastest first, none last;
  * works before anyone has logged). The choice sticks across fold-outs.
  */
+/** Seconds as m:ss ("30:00"). */
+const fmtClock = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+
 function teamResults(s, today) {
   const logged = s.results.filter((x) => x.result);
   const inRange = logged.filter((x) => x.result.hit === true).length;
@@ -972,7 +975,8 @@ function teamResults(s, today) {
     ${s.results.map((x) => {
       const avg = x.result ? avgSplit(x.result) : null;
       // On a phone the status sits under the name (st-inline) and its own column hides, so nothing scrolls sideways.
-      const st = x.result ? resultPills(x.result) : x.notDone ? '<span class="pill warn">Not done</span>' : `<span class="muted small">${ahead ? '' : 'Not logged'}</span>`;
+      const mins = x.result && x.doneS ? `<span class="pill ${s.plannedS ? (x.doneS + 1 >= s.plannedS ? 'good' : 'warn') : ''}" title="Minutes done for this workout, all pieces and machines">${fmtClock(x.doneS)}${s.plannedS ? ' of ' + fmtClock(s.plannedS) : ''}</span> ` : '';
+      const st = x.result ? mins + resultPills(x.result) : x.notDone ? '<span class="pill warn">Not done</span>' : `<span class="muted small">${ahead ? '' : 'Not logged'}</span>`;
       return `<tr data-name="${esc(x.name.toLowerCase())}" data-speed="${avg === null ? '' : avg}" data-target="${(() => { const t = targetPace(x.targets); return t === null ? '' : t; })()}"><td class="r rank muted"></td><td><a href="#/athlete/${esc(x.id)}">${esc(x.name)}</a><div class="st-inline">${st}</div></td>
       <td class="st-col">${st}</td>
       <td class="r">${avg === null ? '' : fmtTime(avg) + (isBike(x.result) ? '*' : '')}</td>
@@ -1552,6 +1556,12 @@ async function showCompletion() {
   const open = rows.reduce((n, r) => n + r.cells.filter((c) => c === 'P').length, 0);
   app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><h1>Attendance</h1></div></div>
     <div class="tiles">${tile('Team Present', planned ? Math.round((100 * present) / planned) + '%' : '–')}${mine ? tile('Your Make-Ups Open', own ? own.cells.filter((c) => c === 'P').length : 0) : `${tile('Under 80%', low)}${tile('Make-Ups Open', open)}`}</div>
+    <div class="card att"><div class="legend">${['F', 'M', 'U', 'O', 'N'].map((k) => `<span><span class="ad ad-${k}"></span> ${k === 'N' ? 'No session' : name[k]}</span>`).join('')}</div>
+      <div class="att-head"><span>${mine ? '' : 'Athlete (sorted by %)'}</span><span>Last ${v.dates.length} practices, oldest to newest</span><span>Season attendance</span></div>
+      ${rows.map((r) => `<div class="att-row${r.id === mine ? ' me' : ''}"><a class="nm" href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}${r.id === mine ? ' (you)' : ''}</a>
+        <span class="att-dots${v.dates.length >= 15 ? ' full' : ''}">${r.cells.map((c, i) => dot(c, v.dates[i])).join('')}</span>
+        <span class="att-bar"><span class="meter slim"><span class="fill" style="width:${r.pct ?? 0}%"></span></span><b class="num">${r.pct === null ? '–' : r.pct + '%'}</b></span></div>`).join('')}
+      <p class="note">Circles: last ${v.dates.length} practices. %: season.</p></div>
     ${isCoach() && v.markDays ? `<div class="card" id="mark-card"><h2>Change a Mark</h2>
       <p class="muted small">Fix a wrongly counted practice.</p>
       <div class="markform">
@@ -1561,12 +1571,6 @@ async function showCompletion() {
         <label>Note (optional)<input id="mk-note" type="text" maxlength="200" autocomplete="off" placeholder="First day, no workout to log"></label>
         <div class="markact"><button class="btn" type="button" id="mk-save" disabled>Save mark</button><span id="mk-msg" class="muted small" role="status"></span></div>
       </div></div>` : ''}
-    <div class="card att"><div class="legend">${['F', 'M', 'U', 'O', 'N'].map((k) => `<span><span class="ad ad-${k}"></span> ${k === 'N' ? 'No session' : name[k]}</span>`).join('')}</div>
-      <div class="att-head"><span>${mine ? '' : 'Athlete (sorted by %)'}</span><span>Last ${v.dates.length} practices, oldest to newest</span><span>Season attendance</span></div>
-      ${rows.map((r) => `<div class="att-row${r.id === mine ? ' me' : ''}"><a class="nm" href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}${r.id === mine ? ' (you)' : ''}</a>
-        <span class="att-dots${v.dates.length >= 15 ? ' full' : ''}">${r.cells.map((c, i) => dot(c, v.dates[i])).join('')}</span>
-        <span class="att-bar"><span class="meter slim"><span class="fill" style="width:${r.pct ?? 0}%"></span></span><b class="num">${r.pct === null ? '–' : r.pct + '%'}</b></span></div>`).join('')}
-      <p class="note">Circles: last ${v.dates.length} practices. %: season.</p></div>
     ${footer(v.meta)}`;
   wireFooter();
   if (isCoach() && v.markDays) wireMarkForm();

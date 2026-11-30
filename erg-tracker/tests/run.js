@@ -173,7 +173,7 @@ test('parse benchmarks', () => {
   assert.strictEqual(twok.intervals[0]['Avg rate'], 30);
   assert.strictEqual(twenty.entry['Work s'], 1200);
   assert.strictEqual(twenty.entry['Work m'], 5000);
-  assert.strictEqual(twenty.entry['Zone'], 'Threshold');
+  assert.strictEqual(twenty.entry['Zone'], "20' Threshold");
   const oyoTest = g.parseSubmission({ ...base, [Q.B_WHERE]: g.TEST_WHERE.OYO, [Q.B_COOLDOWN]: '5:00', [Q.TEST]: '30r20', [Q.D_METERS]: '7200', [Q.D_RATE]: '20' }, ctxFor());
   assert.strictEqual(oyoTest.entry['Session type'], 'OYO');
   assert.strictEqual(oyoTest.entry['Work s'], 1800);
@@ -397,7 +397,7 @@ test('workout pieces: variable intervals, start-every, undefined rest', () => {
   const p = g.workoutPieces(WORKOUTS, 'P1');
   assert.strictEqual(p.map(x => x.workM).join(), '2000,1500,1000,500,250');
   assert.strictEqual(p.map(x => x.restS).join(), '480,360,240,120,0');
-  assert.strictEqual(g.pieceLabel(p[0]), '2000m r8:00 Threshold');
+  assert.strictEqual(g.pieceLabel(p[0]), '2000m r8:00 2k Threshold');
   assert.strictEqual(g.pieceLabel(g.workoutPieces(WORKOUTS, 'W1')[0]), '3 x 20:00 r2:00 Aerobic');
   const s8 = g.workoutPieces(WORKOUTS, 'S8')[0];
   assert.strictEqual(g.pieceLabel(s8), '8 x 500m start every 3:30 Anaerobic');
@@ -423,9 +423,67 @@ test('targets: steady state range, Threshold/Anaerobic single, overrides, erg on
   assert.strictEqual(at.highW, 172);
   assert.strictEqual(g.formatTarget(at), g.formatTime(at.fastSplit) + ' /500m (172 W)');
   assert.strictEqual(g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'X1')[0], s), null, 'no erg target on a run');
-  // Sprint work (Anaerobic zone) never has a target (David, 2026-11-16), even with an explicit %
+  // Sprint work (Anaerobic zone) has no default target (David, 2026-11-16); a coach-typed "X% of Y" still gives one (2026-11-30)
   assert.strictEqual(g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'U8')[0], s), null);
-  assert.strictEqual(g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'P1')[3], s), null);
+  assert.deepStrictEqual({ ...g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'P1')[3], s) }, { base: '2k', low: 98, high: 98 });
+});
+
+test("Threshold is two zones: 2k Threshold and 20' Threshold (David, 2026-11-30)", () => {
+  const s = planSettings();
+  assert.strictEqual(JSON.stringify(g.ZONES), JSON.stringify(['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic']));
+  assert.strictEqual(s['target.2k Threshold.2000m'], '75-80');
+  assert.strictEqual(s["target.20' Threshold.20min"], '95-100');
+  // Old plain Threshold: a 20' base becomes 20' Threshold, a 2k or blank base 2k Threshold.
+  assert.strictEqual(g.normalizeZone_('Threshold', true), "20' Threshold");
+  assert.strictEqual(g.normalizeZone_('Threshold', false), '2k Threshold');
+  assert.strictEqual(g.normalizeZone_('Aerobic', true), 'Aerobic');
+  assert.strictEqual(g.normalizeZone_('', false), '');
+  assert.strictEqual(g.mainSetIs20_('20min test'), true);
+  assert.strictEqual(g.mainSetIs20_("20' test"), true);
+  assert.strictEqual(g.mainSetIs20_('1 x 20:00'), true);
+  assert.strictEqual(g.mainSetIs20_('2000m test'), false);
+  assert.strictEqual(g.mainSetIs20_('4 x 6:20'), false);
+  const rows = [
+    { 'Workout ID': 'L1', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '20:00', Zone: 'Threshold', Base: "20'" },
+    { 'Workout ID': 'L2', 'Piece #': 1, Reps: 4, 'Work type': 'Distance', Work: '1000', Rest: '3:00', Zone: 'Threshold', Base: '' }
+  ];
+  const old20 = g.workoutPieces(rows, 'L1')[0], old2k = g.workoutPieces(rows, 'L2')[0];
+  assert.strictEqual(old20.zone, "20' Threshold");
+  assert.strictEqual(old2k.zone, '2k Threshold');
+  assert.deepStrictEqual({ ...g.pieceTargetPct(old20, s) }, { base: "20'", low: 95, high: 100 });
+  assert.deepStrictEqual({ ...g.pieceTargetPct(old2k, s) }, { base: '2k', low: 75, high: 80 });
+  // The zone sets the base, even when the Base column says otherwise.
+  const clash = { ...old20, zone: '2k Threshold', base: "20'" };
+  assert.strictEqual(g.pieceTargetPct(clash, s).base, '2k');
+  // No stand-in test: a 20' Threshold piece with only a 2k on file has no target, Aerobic still falls back.
+  assert.strictEqual(g.pieceTargetFromBases(old20, { '2k': 200 }, s), null);
+  assert.strictEqual(g.pieceTargetFromBases(old2k, { "20'": 180 }, s), null);
+  assert.ok(g.pieceTargetFromBases(old20, { "20'": 180 }, s));
+  assert.ok(g.pieceTargetFromBases(g.workoutPieces(WORKOUTS, 'W1')[0], { '2k': 200 }, s));
+  // The builder saves the new names and refuses anything else.
+  ['2k Threshold', "20' Threshold"].forEach((z) => assert.ok(!g.workoutBuildRows_('W9', { name: 'n', pieces: [{ workType: 'Time', work: '20:00', zone: z }] }).error, z));
+  assert.ok(g.workoutBuildRows_('W9', { name: 'n', pieces: [{ workType: 'Time', work: '20:00', zone: 'Tempo' }] }).error);
+  // The retired Threshold target rows go on the next Set up Sheet.
+  assert.ok(g.RETIRED_SETTING_KEYS.includes('target.Threshold.2000m') && g.RETIRED_SETTING_KEYS.includes('target.Threshold.20min'));
+});
+
+test('custom target: X% of 2k or 20\' is each rower\'s own number, no stand-in test (David, 2026-11-30)', () => {
+  const s = planSettings();
+  const mk = (extra) => g.workoutPieces([{ 'Workout ID': 'C1', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '20:00', Zone: '2k Threshold', ...extra }], 'C1')[0];
+  const p95 = mk({ Base: "20'", 'Target low %': 95 });
+  // The typed base wins over the zone's own base, and the % is the typed one.
+  assert.deepStrictEqual({ ...g.pieceTargetPct(p95, s) }, { base: "20'", low: 95, high: 95 });
+  const t = g.pieceTargetFromBases(p95, { "20'": 200, '2k': 250 }, s);
+  assert.strictEqual(t.lowW, 190);
+  assert.strictEqual(g.pieceTargetFromBases(mk({ Base: '2k', 'Target low %': 105 }), { '2k': 200 }, s).lowW, 210);
+  assert.strictEqual(g.pieceTargetFromBases(p95, { '2k': 250 }, s), null, 'no 20\' on file: no target, no stand-in');
+  // Sprint pieces take a typed % too
+  assert.ok(g.pieceTargetFromBases({ ...mk({ Base: '2k', 'Target low %': 105 }), zone: 'Anaerobic' }, { '2k': 200 }, s));
+  // The builder saves it as Target % plus Base
+  const rows = g.workoutBuildRows_('W9', { name: 'n', pieces: [{ workType: 'Time', work: '20:00', zone: '', base: "20'", lowPct: '95' }] });
+  assert.ok(!rows.error, rows.error);
+  assert.strictEqual(rows.rows[0]['Base'], "20'");
+  assert.strictEqual(rows.rows[0]['Target low %'], 95);
 });
 
 test('targets: a piece with no test on its base falls back to the other test (David, 2026-11-16)', () => {
@@ -508,7 +566,7 @@ test('plan check: make-up uses missed date, interval match and target hit', () =
   c = g.checkAgainstPlan(Array.from({ length: 8 }, (_, i) => iv(i + 1, t500, 500)), s8, { '2k': 202.546 }, s);
   assert.strictEqual(c.matches, true);
   assert.strictEqual(c.hit, null, 'Anaerobic (sprint) work has no target, so nothing to hit');
-  const s8t = s8.map((p) => ({ ...p, zone: 'Threshold', lowPct: 95 }));
+  const s8t = s8.map((p) => ({ ...p, zone: '2k Threshold', lowPct: 95 }));
   c = g.checkAgainstPlan(Array.from({ length: 8 }, (_, i) => iv(i + 1, t500, 500)), s8t, { '2k': 202.546 }, s);
   assert.strictEqual(c.hit, true);
 });
@@ -850,7 +908,7 @@ test('site feed: shape, GMS and stars per result, week plans without coach flags
   const lastWeek = feed.weeks[0].sessions.flatMap(sn => sn.results);
   assert.ok(lastWeek.some(r => r.hit === true) && lastWeek.some(r => r.hit === false), 'a mix of in and out of range');
   assert.ok(done.every(r => ['in', 'below', 'above', ''].includes(r.intervals[0] ? r.intervals[0].status : '')));
-  assert.deepStrictEqual(Object.keys(done[0]).sort(), ['activity', 'athleteId', 'date', 'entryId', 'flag', 'hit', 'intervals', 'matches', 'reason', 'status', 'test', 'type']);
+  assert.deepStrictEqual(Object.keys(done[0]).sort(), ['activity', 'athleteId', 'date', 'entryId', 'flag', 'hit', 'intervals', 'matches', 'reason', 'status', 'test', 'type', 'workS']);
   assert.ok(feed.weeks.every(w => !('coachFlags' in w)));
   assert.ok(feed.teamGms.length >= 1 && feed.teamGms[0].schoolYear === '2026-27');
   assert.ok(JSON.parse(JSON.stringify(feed)), 'JSON-safe');
@@ -932,10 +990,10 @@ test('plan flags: only recent Full entries short of plan, once, until a coach de
   assert.ok(/Concept2 Logbook, entered by Coach Greta\): Run, "Easy"/.test(noted) && /RPE 4/.test(noted) && !/secret/.test(noted), noted);
   assert.ok(/Planned:\* not found/.test(noted));
   const mk = (o) => Object.assign({ reps: 1, workType: 'Distance', workS: null, workM: 500, restS: 0, restUndefined: false, startEveryS: null, zone: '', rate: '' }, o);
-  assert.strictEqual(g.planFlagPieceLabel_(mk({ reps: 8, restUndefined: true, zone: 'Threshold' })), '8 x 500m, undefined rest, Threshold');
+  assert.strictEqual(g.planFlagPieceLabel_(mk({ reps: 8, restUndefined: true, zone: '2k Threshold' })), '8 x 500m, undefined rest, 2k Threshold');
   assert.strictEqual(g.planFlagPieceLabel_(mk({ reps: 4, workType: 'Time', workS: 360, workM: null, restS: 120, zone: 'Aerobic', rate: '22' })), '4 x 6:00, rest 2:00, Aerobic, rate 22');
   assert.strictEqual(g.planFlagPieceLabel_(mk({ reps: 8, startEveryS: 210, restUndefined: true, zone: 'Anaerobic' })), '8 x 500m, start every 3:30, Anaerobic');
-  assert.strictEqual(g.planFlagPieceLabel_(mk({ workType: 'Time', workS: 1200, workM: null, zone: 'Threshold' })), '20:00, Threshold');
+  assert.strictEqual(g.planFlagPieceLabel_(mk({ workType: 'Time', workS: 1200, workM: null, zone: "20' Threshold" })), "20:00, 20' Threshold");
   assert.ok(g.planFlagDetail(full, Array(200).fill(all[0]), []).length <= 2400, 'stays inside Slack\'s block limit');
   const ids = msg.blocks[1].elements.map(b => b.action_id);
   assert.deepStrictEqual(Array.from(ids), ['plan_confirm', 'plan_full', 'plan_open']);
@@ -1965,10 +2023,10 @@ test('workout builder: ids, piece rows validated by the plan parser, schedule ro
   assert.strictEqual(g.pieceTargetPct(runPiece, {}), null);
   const mile = g.workoutPieces(g.workoutBuildRows_('W9', { name: 'Run', pieces: [{ workType: 'Distance', work: '4989', activity: 'Run' }] }).rows, 'W9')[0];
   assert.strictEqual(g.pieceLabel(mile), 'Run 3.1 mi', 'a run by distance defaults to miles');
-  const t2k = g.workoutPieces(g.workoutBuildRows_('W9', { name: '2k test', pieces: [{ workType: 'Distance', work: '2000', zone: 'Threshold', pace: '1:45.0' }] }).rows, 'W9')[0];
-  assert.strictEqual(g.pieceLabel(t2k), '2000m Threshold goal 1:45 /500m');
+  const t2k = g.workoutPieces(g.workoutBuildRows_('W9', { name: '2k test', pieces: [{ workType: 'Distance', work: '2000', zone: '2k Threshold', pace: '1:45.0' }] }).rows, 'W9')[0];
+  assert.strictEqual(g.pieceLabel(t2k), '2000m 2k Threshold goal 1:45 /500m');
   assert.strictEqual(g.pieceGoalText_(t2k), '1:45 /500m');
-  assert.strictEqual(g.pieceTargetPct(t2k, { 'target.Threshold.2000m': '95' }), null, 'a goal pace replaces the % target');
+  assert.strictEqual(g.pieceTargetPct(t2k, { 'target.2k Threshold.2000m': '95' }), null, 'a goal pace replaces the % target');
   ['0:20', '40:00', 'fast'].forEach(x => assert.ok(g.workoutBuildRows_('W9', { name: 'n', pieces: [{ workType: 'Time', work: '20:00', pace: x }] }).error, 'bad pace ' + x));
   assert.ok(g.workoutBuildRows_('W9', { name: 'n', pieces: [{ workType: 'Time', work: '20:00', unit: 'mi' }] }).error, 'a unit is for runs only');
   // Run plan matching and goal checks.

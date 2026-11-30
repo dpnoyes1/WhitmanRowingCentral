@@ -454,7 +454,7 @@ function logbookConfirmPlan(entry, intervals, athleteId, opts, ctx) {
       'Drag check': entry['Drag factor'] === '' ? DRAG_FLAG : ''
     };
     updates['Benchmark ID'] = bench['Benchmark ID'];
-    updates['Zone'] = timed || shape === '1min' ? 'Anaerobic' : 'Threshold';
+    updates['Zone'] = timed || shape === '1min' ? 'Anaerobic' : "20' Threshold";
     updates['Main set'] = shape + ' test';
   }
   return { updates: updates, benchmark: bench };

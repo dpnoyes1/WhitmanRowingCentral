@@ -51,7 +51,7 @@ Date, Squad, Shift (Early / Late), Start, End, Window start, Window end (text HH
 | Rest | m:ss, blank, or Undefined |
 | Start every | m:ss send-off for common starts (8 x 500m every 3:30). Rest is then treated as undefined |
 | Activity | Defaults to Erg (RowErg); only RowErg gets watts targets. Run is also built from the site |
-| Zone | Aerobic / Threshold / Anaerobic |
+| Zone | Aerobic / 2k Threshold / 20' Threshold / Anaerobic (old rows may say Threshold; read as 2k or 20' Threshold) |
 | Base | 2k / 20'. Blank = Settings `target.default_base` |
 | Target low %, Target high % | % of season-best watts on the base. Blank = zone default from Settings. Equal or one blank = single target |
 | Rate | Optional rate cap or target, shown as text |

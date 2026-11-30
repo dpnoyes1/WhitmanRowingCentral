@@ -281,7 +281,7 @@ function siteFeed(inputs, asOf) {
       warmupS: feedNum_(e['Warmup s']), workS: feedNum_(e['Work s']), restS: feedNum_(e['Rest s']),
       cooldownS: feedNum_(e['Cooldown s']), workM: feedNum_(e['Work m']), restM: feedNum_(e['Rest m']),
       warmupM: feedNum_(e['Warmup m']), cooldownM: feedNum_(e['Cooldown m']),
-      mainSet: String(e['Main set'] || ''), zone: String(e.Zone || '') || feedPlanZone_(e, zoneBestOf[e['Entry ID']]), rpe: feedNum_(e.RPE),
+      mainSet: String(e['Main set'] || ''), zone: normalizeZone_(String(e.Zone || '') || feedPlanZone_(e, zoneBestOf[e['Entry ID']]), mainSetIs20_(e['Main set'])), rpe: feedNum_(e.RPE),
       dragFactor: feedNum_(e['Drag factor']), intervals: feedNum_(e.Intervals),
       benchmarkId: String(e['Benchmark ID'] || ''), source: String(e.Source || ''),
       hasPhoto: !!String(e['Photo link'] || '').trim(),   // only that a photo exists; the file stays in Drive
@@ -422,6 +422,7 @@ function feedWeekResults_(sessions, inputs, start) {
     sn.results.push({
       athleteId: String(e['Athlete ID']), entryId: String(e['Entry ID']), date: feedDay_(e.Date),
       type: String(e['Session type'] || ''), status: String(e.Status || ''), activity: activity, test: test,
+      workS: feedNum_(e['Work s']) || 0,
       matches: c.matches, reason: c.reason, hit: (rowErg || isRun) && !test ? c.hit : null, flag: planFlag(e, c),
       intervals: c.intervals.map(function (r, i) {
         var ws = feedNum_(ivs[i]['Work s']), wm = feedNum_(ivs[i]['Work m']);
