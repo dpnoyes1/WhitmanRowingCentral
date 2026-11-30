@@ -371,6 +371,8 @@ details.team-results:not(.by-speed) .rank { display: none; }
   table { font-size: .85rem; }
   th, td { padding: 6px 4px; white-space: normal; }
   td.r { white-space: nowrap; }
+  #workout-list table { font-size: .8rem; }
+  #workout-list th, #workout-list td { padding: 6px 3px; }
   th.r { white-space: normal; }   /* headers wrap so tables fit (layout review, 2026-11-16) */
   td.r .small, td.r .muted.small { white-space: normal; }
   .bal-check td.r { white-space: normal; }
@@ -1006,3 +1008,5 @@ input[type="file"]::file-selector-button { font: inherit; border: 1px solid var(
 /* Log activity: Distance, Unit and Time sit on one line with the boxes level (David, 2026-11-25). */
 .logfor .lf-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .logfor .lf-dims .f { white-space: nowrap; }
+th.wtd[data-tip] { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+@media (max-width: 340px) { #workout-list table { font-size: .68rem; } #workout-list th, #workout-list td { padding: 6px 2px; } }

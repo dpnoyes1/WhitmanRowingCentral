@@ -659,11 +659,11 @@ function workoutList(rows, yearStart) {
   const shown = rows.filter((r) => (workoutFilter.year === 'all' || r.date >= yearStart) && (!workoutFilter.zone || r.zone === workoutFilter.zone));
   if (!shown.length) return '<p class="muted">No workouts match these filters.</p>';
   // Activity, zone and drag sit under the type so the table fits a phone (David, 2026-10-28).
-  return `<div class="table-wrap"><table><tr><th>Date</th><th>Workout</th><th class="r">Min</th><th class="r">Meters</th></tr>
+  return `<div class="table-wrap"><table><tr><th>Date</th><th>Workout</th><th class="r">Min</th><th class="r wtd" data-tip="Weighted minutes: your minutes times the activity weight. Hard work counts in full; easier or lower-intensity work counts for less." tabindex="0">Wtd min</th><th class="r">Meters</th></tr>
     ${shown.map((r) => `<tr><td class="nowrap"><a href="#/workout/${encodeURIComponent(r.id)}">${shortDay(r.date)}</a></td>
-      <td>${esc(r.type)}${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}
+      <td><a href="#/workout/${encodeURIComponent(r.id)}">${esc(r.type)}</a>${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}
         <div class="muted small">${[r.activity, r.zone, r.drag && `drag ${r.drag}`].filter(Boolean).map((x) => esc(x)).join(' · ')}</div></td>
-      <td class="r">${fmtMin(r.minutes)}</td><td class="r">${r.meters ? fmtNum(r.meters) : ''}</td></tr>`).join('')}
+      <td class="r">${fmtMin(r.minutes)}</td><td class="r">${fmtMin(r.weighted)}</td><td class="r">${r.meters ? fmtNum(r.meters) : ''}</td></tr>`).join('')}
   </table></div>`;
 }
 
@@ -684,6 +684,7 @@ function wireWorkouts(rows, yearStart) {
     card.querySelectorAll('[data-year]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.year === workoutFilter.year)));
     card.querySelectorAll('[data-zone]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.zone === workoutFilter.zone)));
     document.getElementById('workout-list').innerHTML = workoutList(rows, yearStart);
+    wireTips(card);
   });
 }
 
@@ -1800,7 +1801,7 @@ function sessionsTable(rows) {
         r.drag && `Drag ${r.drag}`
       ].filter(Boolean).join(' · ');
       return `<tr class="session-row"><td>${fmtDate(r.date)}</td>
-      <td>${esc(r.type)}${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}</td>
+      <td><a href="#/workout/${encodeURIComponent(r.id)}">${esc(r.type)}</a>${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}</td>
       <td>${esc(r.activity)}</td><td class="r">${r.status === 'Out' ? '' : fmtMin(r.minutes)}</td></tr>
       <tr class="detail-row" hidden><td colspan="4" class="small detail">${extra || 'Nothing else logged.'}</td></tr>`;
     }).join('')}
