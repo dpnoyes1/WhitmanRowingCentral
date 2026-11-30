@@ -2173,6 +2173,12 @@ test('plan check judges the whole day per workout (David, 2026-11-23)', () => {
   // Less work than the plan in another shape is still flagged (50 of 60 minutes).
   const short = flags('T1', four, [1, 2, 3].map((n) => iv('Q', n, 1000, 3300)), over);
   assert.strictEqual(short.length, 1);
+  // Nov 30 (Leni): 60:00 plan, 20:00 on one machine then 10:00 on another. More pieces than planned but only half
+  // the work: held while the day is on, judged once it is over.
+  const swap = [entry('L1', '2026-11-19 15:50'), entry('L2', '2026-11-19 16:15')];
+  const swapIv = [iv('L1', 1, 1200, 4145), iv('L2', 1, 600, 1961)];
+  assert.deepStrictEqual(flags('T1', swap, swapIv, midday), [], 'switching machines mid-practice is not flagged yet');
+  assert.strictEqual(flags('T1', swap, swapIv, over).length, 1, 'still short once the day is over');
   // A Main set the Sheet turned into a time of day reads as typed.
   assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 30, 20, 0, 0)), '20:00');
   assert.strictEqual(g.planMainSetText_('4x15:00'), '4x15:00');
