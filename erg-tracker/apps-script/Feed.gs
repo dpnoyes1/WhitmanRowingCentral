@@ -261,6 +261,14 @@ function siteFeed(inputs, asOf) {
   });
 
   var hrHigh = num('hr.high_bpm', 145);
+  // An erg entry with no Zone of its own (Logbook and Slack photo saves never set one) takes the zone of the
+  // planned workout it matches (David, 2026-11-30), so steady state (Aerobic) work counts. Display only: the
+  // Sheet cell is not written, so history follows the plan and a coach-typed Zone always wins.
+  var zoneSquadOf = {}, zoneIvByEntry = {};
+  inputs.roster.forEach(function (r) { zoneSquadOf[r['Athlete ID']] = r.Squad; });
+  (inputs.intervals || []).forEach(function (iv) { (zoneIvByEntry[iv['Entry ID']] = zoneIvByEntry[iv['Entry ID']] || []).push(iv); });
+  var zoneBestOf = {};
+  try { zoneBestOf = plannedBestAll(inputs.entries, zoneSquadOf, inputs.schedule, inputs.workouts, zoneIvByEntry); } catch (err) { zoneBestOf = {}; }
   var entries = inputs.entries.filter(function (e) {
     return isDate_(e.Date) && known[e['Athlete ID']] && !feedRejected_(e) && !feedPending_(e);
   }).map(function (e) {
@@ -271,7 +279,7 @@ function siteFeed(inputs, asOf) {
       warmupS: feedNum_(e['Warmup s']), workS: feedNum_(e['Work s']), restS: feedNum_(e['Rest s']),
       cooldownS: feedNum_(e['Cooldown s']), workM: feedNum_(e['Work m']), restM: feedNum_(e['Rest m']),
       warmupM: feedNum_(e['Warmup m']), cooldownM: feedNum_(e['Cooldown m']),
-      mainSet: String(e['Main set'] || ''), zone: String(e.Zone || ''), rpe: feedNum_(e.RPE),
+      mainSet: String(e['Main set'] || ''), zone: String(e.Zone || '') || feedPlanZone_(e, zoneBestOf[e['Entry ID']]), rpe: feedNum_(e.RPE),
       dragFactor: feedNum_(e['Drag factor']), intervals: feedNum_(e.Intervals),
       benchmarkId: String(e['Benchmark ID'] || ''), source: String(e.Source || ''),
       hasPhoto: !!String(e['Photo link'] || '').trim(),   // only that a photo exists; the file stays in Drive
@@ -488,4 +496,29 @@ function feedSplits_(text) {
   return String(text === null || text === undefined ? '' : text).split(',')
     .map(function (x) { return Number(String(x).trim()); })
     .filter(function (x) { return isFinite(x) && x > 0; });
+}
+
+
+/** An OYO erg entry (not a test) with more than this much work time and no zone counts as Aerobic (steady state). */
+var FEED_OYO_AEROBIC_S = 1860;   // 31:00, so a 30r20 (30:00) never counts
+
+/**
+ * Zone for an erg entry saved with none: the zone of the planned workout it matches (`best` from plannedBestAll),
+ * the zone of the piece with the most work time. An OYO erg entry over 31:00 (not a test) with no plan zone is Aerobic.
+ * '' for a non-erg entry, no plan that day (not OYO), a poor guess at the
+ * workout, a test (tests carry their own zone), or a plan with no zone.
+ */
+function feedPlanZone_(entry, best) {
+  if (!/rowerg|bikeerg/i.test(String(entry.Activity || ''))) return '';
+  if (String(entry['Benchmark ID'] || '') !== '') return '';
+  // An OYO erg piece has no plan: more than 31 minutes of work is taken as steady, never a test such as a 30r20 (David, 2026-11-30).
+  if (!best || best.poor || !best.pieces || !best.pieces.length) {
+    return String(entry['Session type'] || '') === 'OYO' && !titleSaysTest_(entry['Main set']) && Number(entry['Work s']) > FEED_OYO_AEROBIC_S ? 'Aerobic' : '';
+  }
+  var zone = '', most = -1;
+  best.pieces.forEach(function (p) {
+    var t = (Number(p.workS) || 0) * (Number(p.reps) || 1);
+    if (p.zone && t > most) { most = t; zone = p.zone; }
+  });
+  return zone;
 }

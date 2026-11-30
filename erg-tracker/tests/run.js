@@ -944,6 +944,28 @@ test('plan flags: only recent Full entries short of plan, once, until a coach de
   assert.ok(g.OPS_TRIGGERS.indexOf('sweepPlanFlags') >= 0);
 });
 
+test('erg entries with no Zone take the matching plan zone (David, 2026-11-30)', () => {
+  const W = [
+    { 'Workout ID': 'ZA', Name: '4 x 15:00', 'Piece #': 1, Reps: 4, 'Work type': 'Time', Work: '15:00', Rest: '1:30', Zone: 'Aerobic' },
+    { 'Workout ID': 'ZT', Name: '4 x 4:00', 'Piece #': 1, Reps: 4, 'Work type': 'Time', Work: '4:00', Rest: '3:00', Zone: 'Threshold' }
+  ];
+  const day = D(2026, 11, 18);
+  const sched = [{ Date: day, Squad: 'All', Session: 'Practice', 'Workout ID': 'ZA', Published: true, Order: 1 }];
+  const e = { 'Entry ID': 'EZ', 'Athlete ID': 'A901', Date: day, 'Session type': 'Practice', Status: 'Full', Activity: 'Erg (RowErg)', 'Submitted at': '2026-11-18 17:00' };
+  const ivs = [1, 2, 3, 4].map((n) => ({ 'Entry ID': 'EZ', 'Interval #': n, 'Work s': 900, 'Work m': 3300 }));
+  const best = g.plannedBest(e, 'Varsity', sched, W, ivs);
+  assert.strictEqual(g.feedPlanZone_(e, best), 'Aerobic');
+  assert.strictEqual(g.feedPlanZone_({ ...e, Activity: 'Run' }, best), '', 'non-erg keeps its own zone');
+  assert.strictEqual(g.feedPlanZone_({ ...e, 'Benchmark ID': 'B1' }, best), '', 'a test keeps its own zone');
+  assert.strictEqual(g.feedPlanZone_(e, { ...best, poor: true }), '', 'a poor guess gives no zone');
+  assert.strictEqual(g.feedPlanZone_(e, null), '', 'no plan that day');
+  const oyo = { ...e, 'Session type': 'OYO', 'Work s': 1861 };
+  assert.strictEqual(g.feedPlanZone_(oyo, null), 'Aerobic', 'OYO erg over 31:00 is steady');
+  assert.strictEqual(g.feedPlanZone_({ ...oyo, 'Work s': 1860 }, null), '', '31:00 or less stays blank (30r20)');
+  assert.strictEqual(g.feedPlanZone_({ ...oyo, 'Main set': '30r20 test', 'Work s': 3600 }, null), '', 'a test is never steady');
+  assert.strictEqual(g.feedPlanZone_({ ...oyo, Activity: 'Run' }, null), '');
+});
+
 test('matching several workouts (David, 2026-11-21): total-row saves, poor guesses, ties in the order done', () => {
   const s = planSettings();
   const W = [
