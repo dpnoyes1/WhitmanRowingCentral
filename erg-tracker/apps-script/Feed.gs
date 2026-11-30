@@ -422,6 +422,7 @@ function feedWeekResults_(sessions, inputs, start) {
     sn.results.push({
       athleteId: String(e['Athlete ID']), entryId: String(e['Entry ID']), date: feedDay_(e.Date),
       type: String(e['Session type'] || ''), status: String(e.Status || ''), activity: activity, test: test,
+      workS: feedNum_(e['Work s']) || 0,
       matches: c.matches, reason: c.reason, hit: (rowErg || isRun) && !test ? c.hit : null, flag: planFlag(e, c),
       intervals: c.intervals.map(function (r, i) {
         var ws = feedNum_(ivs[i]['Work s']), wm = feedNum_(ivs[i]['Work m']);

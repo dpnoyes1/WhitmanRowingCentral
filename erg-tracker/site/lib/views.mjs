@@ -727,10 +727,14 @@ export function weekView(feed, today, id = null, opts = {}) {
         });
       }
       if (results === 'all') {
+        // Planned work time, when every piece is timed (a distance piece has no minutes).
+        out.plannedS = s.pieces.length && s.pieces.every((p) => p.workS > 0) ? s.pieces.reduce((n, p) => n + p.workS, 0) : null;
         out.results = rowers.filter((r) => inSquadDay(s, r.squad, plan.sessions)).map((r) => {
           const t = (s.athletes || []).find((x) => x.athlete === r.name);
           const result = of(r.id);
-          return { ...athleteSummary(r), result, notDone: !result && day < today && !WARM_COOL.test(s.workout || '') && loggedOn(day).has(r.id), targets: t ? t.targets.map((x) => x.target || null) : [] };
+          // Minutes done for this workout, pooled over every piece and machine she logged for it (David, 2026-11-30).
+          const doneS = (s.results || []).filter((x) => x.athleteId === r.id).reduce((n, x) => n + (x.workS || 0), 0);
+          return { ...athleteSummary(r), result, doneS: result ? Math.round(doneS) : null, notDone: !result && day < today && !WARM_COOL.test(s.workout || '') && loggedOn(day).has(r.id), targets: t ? t.targets.map((x) => x.target || null) : [] };
         });
       }
       return out;

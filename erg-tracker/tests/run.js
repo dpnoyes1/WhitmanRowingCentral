@@ -850,7 +850,7 @@ test('site feed: shape, GMS and stars per result, week plans without coach flags
   const lastWeek = feed.weeks[0].sessions.flatMap(sn => sn.results);
   assert.ok(lastWeek.some(r => r.hit === true) && lastWeek.some(r => r.hit === false), 'a mix of in and out of range');
   assert.ok(done.every(r => ['in', 'below', 'above', ''].includes(r.intervals[0] ? r.intervals[0].status : '')));
-  assert.deepStrictEqual(Object.keys(done[0]).sort(), ['activity', 'athleteId', 'date', 'entryId', 'flag', 'hit', 'intervals', 'matches', 'reason', 'status', 'test', 'type']);
+  assert.deepStrictEqual(Object.keys(done[0]).sort(), ['activity', 'athleteId', 'date', 'entryId', 'flag', 'hit', 'intervals', 'matches', 'reason', 'status', 'test', 'type', 'workS']);
   assert.ok(feed.weeks.every(w => !('coachFlags' in w)));
   assert.ok(feed.teamGms.length >= 1 && feed.teamGms[0].schoolYear === '2026-27');
   assert.ok(JSON.parse(JSON.stringify(feed)), 'JSON-safe');
