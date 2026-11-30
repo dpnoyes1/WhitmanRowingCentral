@@ -94,7 +94,7 @@ export async function readAndCheck({ client, bytes, today }) {
 }
 
 const problemText = (issues) => issues.filter((i) => i.level === 'hold' || i.level === 'ask')
-  .map((i) => (i.athlete || i.coach).replace(/ A coach has been told\.?/, '').replace(/ or type it in with \/log\./, ' or use /log.')).join('\n');
+  .map((i) => (i.athlete || i.coach).replace(/ A coach has been told\.?/, '')).join('\n');
 
 /**
  * A test always has "test" in its title (David, 2026-11-21), and a title with warm up or cool down in it is never a test.
@@ -216,7 +216,7 @@ export function resolveName(typed, names) {
   return { kind: 'none', names: [] };
 }
 
-/** Names close to a mistyped athlete name, for the /log "did you mean" reply (David, 2026-11-23). [] when none or the list can't be read. */
+/** Names close to a mistyped athlete name, for the "did you mean" reply (David, 2026-11-23). [] when none or the list can't be read. */
 export async function nearNames(typed, envFn, fetchImpl, deps = {}) {
   const names = await activeNames(envFn, fetchImpl, deps);
   if (!names) return [];
@@ -269,7 +269,7 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
     if (who.status === 'not_allowed') { await say(NOT_ON_ROSTER); return { status: 'not_allowed' }; }
     if (who.status !== 'ok') { await say(':warning: I could not check the roster just now. Please send the photo again in a minute.'); return { status: 'error' }; }
     const key = envFn('ANTHROPIC_API_KEY');
-    if (!key) { await say(':warning: Photo reading is not set up yet (no API key). Use /log for now.'); return { status: 'no_key' }; }
+    if (!key) { await say(':warning: Photo reading is not set up yet. Please ask your coach.'); return { status: 'no_key' }; }
     const several = images.length > 1;
     await say(several ? `:eyes: Got your ${images.length} photos, reading them now. This takes a little longer.` : READING);   // she sees at once that the photo arrived
 
@@ -282,11 +282,11 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
       try { bytes = await download(envFn, fetchImpl, img); } catch (err) { await warn(`I couldn't get that photo (${err.message}). Please send it again.`); return { out: { status: 'download_failed' } }; }
       console.log('slack: photo step downloaded', bytes.length);
       if (bytes.length > MAX_IMAGE_BYTES * 0.8) {   // too big for the reader: shrink it, she does nothing
-        try { bytes = await (deps.shrink || shrinkForReading)(bytes); } catch (err) { await warn(`I couldn't shrink that photo (${err.message}). Please send it again, or use /log.`); return { out: { status: 'shrink_failed' } }; }
+        try { bytes = await (deps.shrink || shrinkForReading)(bytes); } catch (err) { await warn(`I couldn't shrink that photo (${err.message}). Please send it again, or ask your coach.`); return { out: { status: 'shrink_failed' } }; }
       }
       console.log('slack: photo step reading', bytes.length);
       const out = await readAndCheck({ client: anthropicClient(key, fetchImpl), bytes, today });
-      if (out.fail) { await warn(`I couldn't read that photo (${out.fail.message}). Please send a clearer one, or use /log.`); return { out: { status: out.fail.reason } }; }
+      if (out.fail) { await warn(`I couldn't read that photo (${out.fail.message}). Please send a clearer one, or ask your coach.`); return { out: { status: out.fail.reason } }; }
       const { read, issues, status } = out.checked;
       if (!label && (deps.runPhotos ?? RUN_PHOTO_CHECK) && looksLikeNoErg(read)) {   // not a Concept2 screen: it may be a run (off until David says go; one photo at a time)
         const run = await startRunCard({ client: anthropicClient(key, fetchImpl), bytes, who, user, envFn, fetchImpl, store, say, today, deps });
@@ -296,7 +296,7 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
       // Split rows that don't add up (a scrolled list, say): the total row is what counts, so save that and tell the coach.
       const unsure = issues.some((i) => i.code === 'splits_sum' || i.code === 'meters_sum' || i.code === 'pieces_missing');
       const pieces = unsure ? [{ timeS: read.totalTimeS, meters: read.totalMeters, rate: read.avgRate, restS: 0 }] : entryPieces(read);
-      if (pieces.length > MAX_PIECES) { await warn(`That screen has more than ${MAX_PIECES} pieces. Please use /log.`); return { out: { status: 'too_many' } }; }
+      if (pieces.length > MAX_PIECES) { await warn(`That screen has more than ${MAX_PIECES} pieces. Please ask your coach.`); return { out: { status: 'too_many' } }; }
       // The entry takes the date on the screen (David, 2026-11-07). Over 2 weeks from today, or one that can't be read, is asked about.
       const shown = parseScreenDate(read.date, today);
       const useShown = shown && Math.abs(dayDiff(today, shown)) <= DATE_OK_DAYS && shown <= today;
@@ -496,8 +496,8 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     if (fyi) await dmBlocks(envFn, fetchImpl, result.notifySlackId, fyi);
     const kind = result.sessionType === 'OYO' ? ' as OYO (on your own)' : result.sessionType === 'Make-up' && result.makeupFor ? ` as a make-up for ${dateLabel(result.makeupFor)}` : '';
     await done(`:white_check_mark: Saved for ${result.athlete}. Logged on ${dateLabel(card.date)}${kind}.` + (result.benchmark ? ` It is on the ${TEST_NAME[benchmark] || ''} board as a test.` : '') + flagReply(result.flagged) +
-      (card.check ? ' The rows on the photo didn\'t add up to the total, so it was saved from the total row and a coach will check it.' : '') +
-      (result.photo === 'failed' ? ' The workout is saved, but the photo copy could not be kept.' : ''));
+      (result.athleteWarnings === true && card.check ? ' The rows on the photo didn\'t add up to the total, so it was saved from the total row and a coach will check it.' : '') +
+      (result.athleteWarnings === true && result.photo === 'failed' ? ' The workout is saved, but the photo copy could not be kept.' : ''));
   } else if (result.status === 'merged') {
     await done(':white_check_mark: Concept2 Logbook already has this workout for ' + result.athlete + ', so its entry stands' +
       (result.photo === 'added' ? ' and your photo is kept with it.' : result.photo === 'failed' ? ' (the photo copy could not be kept).' : '.') +

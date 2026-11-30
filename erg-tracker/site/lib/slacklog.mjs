@@ -148,7 +148,7 @@ export function validateLogForm(f, today = todayEastern()) {
 }
 
 /** When the Slack account isn't a coach's or on an active Roster row. */
-export const NOT_ON_ROSTER = ':lock: I don\'t know this Slack account yet. Ask a coach to add your Slack member ID to the Roster, or use the Form: whitmanrowingcentral.netlify.app/logworkout';
+export const NOT_ON_ROSTER = ':lock: I don\'t know this Slack account yet. Ask a coach to add your Slack member ID to the Roster.';
 
 /** DM text after the Sheet answers. */
 /**
@@ -170,12 +170,12 @@ export function logReply(result, near = []) {
   }
   if (result.status === 'duplicate') return ':information_source: That was already saved. Nothing changed.';
   if (result.status === 'not_allowed') return NOT_ON_ROSTER;
-  if (result.status === 'not_yourself') return ':lock: Not saved: you can only log for yourself. Leave the Athlete box blank and run /log again.';
+  if (result.status === 'not_yourself') return ':lock: Not saved: you can only log for yourself. Ask your coach.';
   if (result.status === 'unknown_name') {
-    const guess = near.length ? ` Did you mean ${near.map((n) => '*' + n + '*').join(' or ')}? Run /log again with that name.` : ' Coaches: check the spelling and run /log again.';
+    const guess = near.length ? ` Did you mean ${near.map((n) => '*' + n + '*').join(' or ')}?` : ' Coaches: check the spelling.';
     return ":warning: Not saved: that name isn't an active athlete on the Roster." + guess;
   }
-  return `:warning: Not saved: ${result.error || 'unknown problem'}. Run /log again, or use the Form.`;
+  return `:warning: Not saved: ${result.error || 'unknown problem'}. Please ask your coach.`;
 }
 
 /** The FYI DM to an athlete when a coach logged for her, or '' when none is due. */

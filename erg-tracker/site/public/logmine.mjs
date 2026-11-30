@@ -43,9 +43,9 @@ export function openLogMine(ctx) {
   const field = (label, k, extra = '') => `<label class="f">${label}<input class="in" data-f="${k}" value="${esc(S[k])}" autocomplete="off" ${extra}></label>`;
   const drawDone = () => {
     const d = S.done;
-    app.innerHTML = `<div class="head"><div><h1>Log activity</h1></div></div>
+    app.innerHTML = `<div class="head"><div><h1>Log Activity</h1></div></div>
       <div class="card logdone" role="status" aria-live="polite"><div class="logdone-tick" aria-hidden="true">✓</div>
-        <h2>${d.already ? 'Already saved' : 'Saved'}</h2>
+        <h2>${d.already ? 'Already Saved' : 'Saved'}</h2>
         <p class="logdone-what"><strong>${esc(d.what)}</strong></p>
         <p class="muted">${esc(d.already ? `This workout was already saved${d.savedAt ? ' at ' + d.savedAt : ''}. Nothing was added, so you don't need to submit again.` : 'Your coaches can see it now. You do not need to submit it again.')}${d.photo ? ' ' + esc(d.photo) : ''}</p>
         ${d.pace ? `<p class="muted small">${esc(d.pace)}</p>` : ''}
@@ -57,7 +57,7 @@ export function openLogMine(ctx) {
     if (S.done) { drawDone(); return; }
     const photoBlock = `        <div class="f"><span>Photo of your watch or phone screen (optional)</span>${S.photo ? `<div class="lf-row"><span class="pill">${esc(S.photoName || 'Photo added')}</span> <button class="btn ghost sm" type="button" id="lm-photo-x">Remove</button></div>` : '<input class="in" type="file" id="lm-photo" accept="image/*" aria-label="Photo of your watch or phone screen">'}</div>`;
     const oneEach = '<p class="muted small" id="lm-one">One at a time. Save, then Log another.</p>';
-    app.innerHTML = `<div class="head"><div><h1>Log activity</h1><p class="muted">Non-erg workouts only.</p></div></div>
+    app.innerHTML = `<div class="head"><div><h1>Log Activity</h1><p class="muted">Non-erg workouts only.</p></div></div>
       <form class="card logfor" id="logmine" novalidate>
         ${PHOTO_FIRST ? photoBlock : ''}${oneEach}
         <label class="f">Activity<select class="in" data-f="activity">${ACTIVITIES.map((a) => `<option${a === S.activity ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select></label>

@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as S from '../lib/stats.mjs';
-import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView } from '../lib/views.mjs';
+import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, totalMinutesView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView } from '../lib/views.mjs';
 import * as A from '../lib/auth.mjs';
-import { getFeed, clearFeedCache, refreshFeed } from '../lib/feed.mjs';
+import { getFeed, clearFeedCache, refreshFeed, refreshAfterWrite, refreshIfDue } from '../lib/feed.mjs';
 import { handle } from '../functions/api.mjs';
 import login, { handleLogin } from '../functions/login.mjs';
 import { handleSettings } from '../functions/settings.mjs';
@@ -532,6 +532,19 @@ test('OYO board: everyone, sorted by share of Required, statuses match goals', (
   assert.strictEqual(v.lastWeekStart, '2026-10-12');
 });
 
+test('Total minutes: practice + OYO + make-ups, season covers the week, ranked by season weighted', () => {
+  const v = totalMinutesView(feed, TODAY);
+  assert.strictEqual(v.rowers.length, 30);
+  v.rowers.forEach((r, i) => {
+    assert.ok(Math.abs(r.season.practice + r.season.oyo - r.season.weighted) <= 1, 'practice + OYO = weighted');
+    assert.ok(r.season.weighted >= r.week.weighted && r.season.raw >= r.week.raw);
+    if (i) assert.ok(r.season.weighted <= v.rowers[i - 1].season.weighted);
+  });
+  assert.ok(v.rowers.some((r) => r.season.weighted > 0));
+  const o = oyoView(feed, TODAY);
+  v.rowers.forEach((r) => assert.ok(r.week.oyo + 1 >= o.rowers.find((x) => x.id === r.id).minutes, 'week OYO matches the OYO board'));
+});
+
 test('own-page GMS: next star in time or meters, never weight', () => {
   const withNext = feed.athletes.map((a) => athleteView(feed, a.id, TODAY).gms).flat().filter((g) => g.nextStar);
   assert.ok(withNext.length > 10);
@@ -597,7 +610,35 @@ test('auth: tokens, cookies, password', () => {
   assert.ok(/HttpOnly; Secure; SameSite=Lax/.test(A.sessionCookie(tok)));
 });
 
-test('feed: posts the key, caches 5 minutes, serves stale on error', async () => {
+test('feed: a save refreshes the copy at once, a burst shares one run, the minute check catches the rest', async () => {
+  clearFeedCache();
+  const env = (k) => ({ FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key' })[k];
+  let calls = 0, saved = null, dirty = 0;
+  const fetchImpl = async () => { calls++; return new Response(JSON.stringify(feed)); };
+  const shared = { get: async () => saved, set: async (e) => { saved = e; }, getDirty: async () => dirty, setDirty: async (t) => { dirty = t; } };
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl, now: 100000, shared }), 'refreshed');
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl, now: 103000, shared }), 'later', 'second save 3s later shares the run');
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(await refreshIfDue(env, { fetchImpl, now: 104000, shared }) !== null, true, 'dirty after the copy: the check refreshes');
+  assert.strictEqual(calls, 2);
+  assert.strictEqual(await refreshIfDue(env, { fetchImpl, now: 105000, shared }), null, 'nothing new, copy under 5 minutes: no Sheet call');
+  assert.strictEqual(calls, 2);
+  assert.notStrictEqual(await refreshIfDue(env, { fetchImpl, now: 105000 + 6 * 60000, shared }), null, 'idle 6 minutes: refresh anyway');
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl: async () => { throw new Error('down'); }, now: 9e9, shared }), 'failed', 'never throws');
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl, shared: null }), 'off');
+  clearFeedCache();
+});
+
+test('refresh-now: coaches only', async () => {
+  const { handleRefreshNow } = await import('../functions/refresh-now.mjs');
+  const env2 = (k) => ({ FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key', SESSION_SECRET: 's' })[k];
+  const r = await handleRefreshNow(new Request('https://x/api/refresh-now', { method: 'POST' }), env2, { feedFetch: async () => new Response(JSON.stringify(feed)), feedShared: null });
+  assert.ok([401, 403].includes(r.status));
+  assert.strictEqual((await handleRefreshNow(new Request('https://x/api/refresh-now'), env2)).status, 404);
+});
+
+test('feed: posts the key, caches 10 seconds, serves stale on error', async () => {
   clearFeedCache();
   const env = (k) => ({ FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key' })[k];
   let calls = 0, fail = false;
@@ -609,7 +650,7 @@ test('feed: posts the key, caches 5 minutes, serves stale on error', async () =>
     return new Response(JSON.stringify(feed));
   };
   await getFeed(env, { fetchImpl, now: 0 });
-  await getFeed(env, { fetchImpl, now: 30000 });
+  await getFeed(env, { fetchImpl, now: 5000 });
   assert.strictEqual(calls, 1);
   fail = true;
   const r = await getFeed(env, { fetchImpl, now: 6 * 60000 });
@@ -1358,14 +1399,8 @@ test('slack /api/slack: slash command opens the modal, submissions are checked a
   let w = world();
   let res = await handleSlack(signed('command=%2Flog&trigger_id=T1&user_id=U1'), env, w.deps);
   assert.strictEqual(res.status, 200);
-  assert.strictEqual(w.calls[0].url, 'https://slack.com/api/views.open');
-  assert.strictEqual(JSON.parse(w.calls[0].body).trigger_id, 'T1');
-  assert.strictEqual(JSON.parse(w.calls[0].body).view.callback_id, 'log_modal');
-  assert.strictEqual(w.calls[0].headers.authorization, 'Bearer xoxb-FAKE');
-
-  w = world({ openFails: true });
-  res = await handleSlack(signed('command=%2Flog&trigger_id=T1'), env, w.deps);
-  assert.ok(/Could not open the log form \(expired_trigger_id\)/.test((await res.json()).text));
+  assert.strictEqual(w.calls.length, 0, 'the retired command opens no modal');
+  assert.ok(/Concept2 Logbook/.test((await res.json()).text) && !/\/log/.test(JSON.stringify(await handleSlack(signed('command=%2Flog&trigger_id=T1'), env, world().deps).then((r) => r.json()))));
 
   w = world();
   res = await handleSlack(signed(submit(goodValues)), env, w.deps);
@@ -1746,7 +1781,7 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const sv = w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo;
   assert.deepStrictEqual(sv.pieces, [{ timeS: 1200, meters: 5000, rate: 22, restS: 0 }]);
   assert.ok(/Check this one/.test(sv.note));
-  assert.ok(/a coach will check it/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
+  assert.ok(!/a coach will check it/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
 
   // the date on the screen is what gets logged; one over 2 weeks away is asked about (buttons or a typed date)
   const dated = (date) => ({ ...single, date });
@@ -1794,6 +1829,10 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   assert.strictEqual(out.status, 'merged');
   assert.ok(/Logbook already has this workout.*photo is kept with it/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
   w = world({ sheet: { save: { status: 'ok', athlete: 'Olivia Fake', photo: 'failed' } } });
+  await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
+  await handlePhotoButton(press('photo_norpe', w.dms()[0].blocks[1].elements[0].value), env, w.deps);
+  assert.ok(!/photo copy could not be kept/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text), 'warnings are off unless the Sheet says so (David, 2026-11-30)');
+  w = world({ sheet: { save: { status: 'ok', athlete: 'Olivia Fake', photo: 'failed', athleteWarnings: true } } });
   await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   await handlePhotoButton(press('photo_norpe', w.dms()[0].blocks[1].elements[0].value), env, w.deps);
   assert.ok(/photo copy could not be kept/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));

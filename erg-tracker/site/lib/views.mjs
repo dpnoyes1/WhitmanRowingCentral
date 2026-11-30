@@ -380,7 +380,7 @@ export function completionView(feed, today) {
 
 /** Practice days a coach can change a mark for (David, 2026-11-18): not canceled, up to today, newest first. */
 export function markDays(feed, today) {
-  return [...new Set(feed.practices.filter((p) => !p.canceled && p.date <= today).map((p) => p.date))].sort().reverse().slice(0, COMPLETION_DAYS);
+  return [...new Set(feed.practices.filter((p) => !p.canceled && (p.noWorkout || []).length < 2 && p.date <= today).map((p) => p.date))].sort().reverse().slice(0, COMPLETION_DAYS);
 }
 
 /** Missed practices in the last 4 weeks (David, 2026-10-28): 2 or more not made up is flagged. */
@@ -611,6 +611,32 @@ export function oyoView(feed, today) {
     };
   }).sort((x, y) => y.minutes / y.required - x.minutes / x.required || x.name.localeCompare(y.name));
   return { today, weekStart: monday, lastWeekStart: lastMonday, breakWeek: isBreakWeek(monday, feed.settings), lastBreakWeek: isBreakWeek(lastMonday, feed.settings), rowers };
+}
+
+/**
+ * Total training minutes (David, 2026-11-30): everything an athlete logged,
+ * practice + make-ups + OYO, for this week and the school year so far.
+ * Weighted and raw minutes both; ranked by season weighted.
+ */
+export function totalMinutesView(feed, today) {
+  const monday = weekStart(today);
+  const yearStart = schoolYearStart(today, feed.settings.schoolYearStart);
+  const blank = () => ({ weighted: 0, raw: 0, practice: 0, oyo: 0 });
+  const by = {};
+  feed.entries.forEach((e) => {
+    if (e.date < yearStart || e.date > today) return;
+    const t = by[e.athleteId] || (by[e.athleteId] = { season: blank(), week: blank() });
+    const w = weightedMinutes(e, feed.settings), raw = rawMinutes(e);
+    const add = (b) => { b.weighted += w; b.raw += raw; b[bucket(e)] += w; };
+    add(t.season);
+    if (e.date >= monday) add(t.week);
+  });
+  const fin = (b) => ({ weighted: round(b.weighted), raw: round(b.raw), practice: round(b.practice), oyo: round(b.oyo) });
+  const rowers = activeRowers(feed).map((a) => {
+    const t = by[a.id] || { season: blank(), week: blank() };
+    return { ...athleteSummary(a), season: fin(t.season), week: fin(t.week) };
+  }).sort((x, y) => y.season.weighted - x.season.weighted || x.name.localeCompare(y.name));
+  return { today, weekStart: monday, seasonStart: yearStart, rowers };
 }
 
 /**

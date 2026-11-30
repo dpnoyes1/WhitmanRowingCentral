@@ -206,9 +206,24 @@ function staleNote(meta) {
 
 function footer(meta) {
   if (!meta) return '';
-  return `<p class="foot">Updated ${new Date(meta.generatedAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
+  return `<p class="foot">Updated ${new Date(meta.generatedAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${isCoach() ? ' · <button type="button" class="linkish small" id="refresh-now">Refresh now</button><span class="muted small" id="refresh-msg" role="status"></span>' : ''}
 </p>`;
 }
+
+// Coaches: pull the Sheet's latest right now (a few seconds), then redraw the page.
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest && ev.target.closest('#refresh-now');
+  if (!b || b.disabled) return;
+  const msg = document.getElementById('refresh-msg');
+  b.disabled = true; if (msg) msg.textContent = ' Checking the Sheet…';
+  try {
+    const r = await fetch('/api/refresh-now', { method: 'POST', credentials: 'same-origin' });
+    if (!r.ok) throw new Error('no');
+    await route();
+  } catch {
+    b.disabled = false; if (msg) msg.textContent = ' The Sheet did not answer. Try again in a minute.';
+  }
+});
 
 // Click the name card for the menu: Log out, and for coaches Change password.
 const userMenu = document.getElementById('user-menu'), userBtn = document.getElementById('usercard-btn');
@@ -424,7 +439,7 @@ function showLogin(note = '') {
 /** Athlete first sign-in or after a coach reset (David, 2026-11-12): choose a password of 6 or more characters before the session starts. */
 function chooseLoginPassword(name, current) {
   const card = app.querySelector('.login');
-  card.innerHTML = `<h1>Choose your password</h1>
+  card.innerHTML = `<h1>Choose Your Password</h1>
     <form id="choosepw">
       <label for="npw" class="small">New password</label>
       <input id="npw" type="password" autocomplete="new-password" required minlength="6">
@@ -471,16 +486,16 @@ async function showTeam() {
           `<button data-sq="${k}" aria-pressed="${k === squad}">${k === 'all' ? 'All' : k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div></div>
       ${teamTodayCard(wk, squad)}
       <div class="grid">
-        ${tile('Practice completion', w.completionPct === null ? '–' : w.completionPct + '%', `${w.practicesDone} of ${w.practicesExpected} this week`)}
-        ${tile('Season completion', g.season.completionPct === null ? '–' : g.season.completionPct + '%', 'since Jul 1')}
-        ${tile('Training this week', fmtMin(w.avgPerRower), 'average per rower')}
-        ${tile('OYO goal met', `${w.oyoMetRequired}/${g.rowers}`, `${w.oyoElite} at Elite · ${w.oyoLogged} logged OYO`)}
+        ${tile('Practice Completion', w.completionPct === null ? '–' : w.completionPct + '%', `${w.practicesDone} of ${w.practicesExpected} this week`)}
+        ${tile('Season Completion', g.season.completionPct === null ? '–' : g.season.completionPct + '%', 'since Jul 1')}
+        ${tile('Training This Week', fmtMin(w.avgPerRower), 'average per rower')}
+        ${tile('OYO Goal Met', `${w.oyoMetRequired}/${g.rowers}`, `${w.oyoElite} at Elite · ${w.oyoLogged} logged OYO`)}
       </div>
       ${(() => {
-        const weekly = `<div class="card"><h2>Weekly training</h2><p class="muted small">Average per rower, weighted minutes</p>
+        const weekly = `<div class="card"><h2>Weekly Training</h2><p class="muted small">Average per rower, weighted minutes</p>
         ${weeklyChart(g.weekly.map((r) => ({ weekStart: r.weekStart, practice: r.practiceAvg, oyo: r.oyoAvg })), 'Weekly training minutes per rower', null, !!t.splits)}</div>`;
-        const intensity = `<div class="card"><h2>Intensity, last 4 weeks</h2>${zoneBar(g.zones)}</div>`;
-        const logs = `<div class="card"><h2>Latest logs</h2>${recentList(t)}</div>`;
+        const intensity = `<div class="card"><h2>Intensity, Last 4 Weeks</h2>${zoneBar(g.zones)}</div>`;
+        const logs = `<div class="card"><h2>Latest Logs</h2>${recentList(t)}</div>`;
         // Athletes have no split averages, so Weekly training and Intensity sit side by side and Latest logs spans the row (David, 2026-11-16).
         // Beside Weekly training the zones list one per row, so the box fills its height (layout review, 2026-11-16).
         if (!t.splits) return `<div class="two">${weekly}${intensity.replace('<div class="card">', '<div class="card zone-card">')}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad) : ''}${logs}`;
@@ -498,7 +513,7 @@ async function showTeam() {
 function splitsCard(s) {
   // Split sits under the time or meters, so the table fits a phone and the half-width box without side scrolling (David, 2026-11-16).
   const two = (main, split) => (main === null ? '–' : `${main}${split === null ? '' : `<div class="muted small">${fmtTime(split)}</div>`}`);
-  return `<div class="card"><h2>Average season-best results</h2>
+  return `<div class="card"><h2>Average Season-Best Results</h2>
     <div class="table-wrap"><table class="avg-results"><tr><th>Group</th><th class="r">2k<div class="small">time / split</div></th><th class="r">20'<div class="small">meters / split</div></th><th class="r">Avg stars</th></tr>
     ${s.groups.map((g) => `<tr><td>${esc(g.label)}</td>
       <td class="r">${two(g.twoK.avgTime === null ? null : fmtTime(g.twoK.avgTime), g.twoK.avgSplit)}</td>
@@ -514,7 +529,7 @@ function splitsCard(s) {
 /** Coaches: rowers with nothing logged yet this week, for the chosen squad. */
 function notLoggedCard(nl, squad) {
   const list = nl.rowers.filter((r) => squad === 'all' || r.squad.toLowerCase() === squad);
-  return `<div class="card"><h2>Not logged yet this week <span class="pill ${list.length ? 'warn' : 'good'}">${list.length}</span></h2>
+  return `<div class="card"><h2>Not Logged Yet This Week <span class="pill ${list.length ? 'warn' : 'good'}">${list.length}</span></h2>
     ${list.length ? `<p class="small">${list.map((r) => `<a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>`).join(' · ')}</p><p class="muted small">Nothing logged since Monday ${fmtDate(nl.weekStart)}.</p>` : '<p class="muted">Everyone has logged this week.</p>'}</div>`;
 }
 
@@ -583,47 +598,46 @@ async function showAthlete(id) {
   const oyoMax = Math.max(180, a.oyoElite * 1.5);
   const oyoText = { elite: 'Elite reached', required: 'Required met', short: `${fmtMin(Math.max(0, a.oyoRequired - w.oyoMin))} to Required` }[w.oyoStatus];
   const toElite = w.oyoStatus === 'elite' ? '' : ` · ${fmtMin(Math.max(0, a.oyoElite - w.oyoMin))} to Elite`;
-  const makeups = v.openMakeups.length ? `<div class="card"><h2>Make-ups open</h2>
+  const makeups = v.openMakeups.length ? `<div class="card" data-fold="makeups"><h2>Make-Ups Open</h2>
       ${v.openMakeups.map((m) => `<p><b>Missed ${fmtDay(m.date)}</b>: make it up by <b>${fmtDay(m.makeUpBy)}</b> <span class="pill warn">${daysLeft(m.makeUpBy, v.today)}</span></p>
-        ${m.sessions.length ? m.sessions.map((s) => sessionBlock(s, true)).join('') : '<p class="muted small">No workout was published for this day.</p>'}`).join('')}
-      <p class="muted small">Make-up: log it in Slack with /log and pick Make-up.</p></div>` : '';
-  const madeUp = v.madeUp && v.madeUp.length ? `<div class="card"><h2>Made up</h2>
+        ${m.sessions.length ? m.sessions.map((s) => sessionBlock(s, true)).join('') : '<p class="muted small">No workout was published for this day.</p>'}`).join('')}</div>` : '';
+  const madeUp = v.madeUp && v.madeUp.length ? `<div class="card"><h2>Made Up</h2>
       ${v.madeUp.map((m) => `<p>${fmtDay(m.date)} practice <span class="pill good">Made up ${fmtDate(m.makeupDate)} ✓</span></p>`).join('')}</div>` : '';
   app.innerHTML = `${staleNote(v.meta)}
     <div class="head"><div><div class="eyebrow">${esc(a.squad)} · ${esc(a.grade)}${a.active ? '' : ' · inactive'}${v.coach && !v.own ? ' · coach view' : ''}</div><h1>${esc(v.fullName || a.name)}</h1>${s.completionPct === null ? '' : `<p class="muted">Completion ${s.completionPct}% this season</p>`}</div>
       ${v.own ? '<button class="linkish small" id="not-you">Not you? Sign out</button>' : ''}</div>
+    ${v.own || v.coach ? gmsCard(v.gms, v.coach, v.gmsSummary, v.bests, v.starKey) : starsLine(v.gms)}
     ${v.own || v.coach ? todayCard(v.todayPlan, v.own ? null : id) : ''}
     ${v.own || v.coach ? '<div id="logbook-card"></div>' : ''}
-    <div class="card"><h2>OYO this week: ${fmtMin(w.oyoMin)} <span class="pill ${w.oyoStatus === 'short' ? '' : 'good'}">${oyoText}${toElite}</span>${a.breakWeek ? ' <span class="pill">Break week</span>' : ''}</h2>
+    <div class="card"><h2>OYO This Week: ${fmtMin(w.oyoMin)} <span class="pill ${w.oyoStatus === 'short' ? '' : 'good'}">${oyoText}${toElite}</span>${a.breakWeek ? ' <span class="pill">Break week</span>' : ''}</h2>
       <div class="meter" role="img" aria-label="OYO ${Math.round(w.oyoMin)} of ${a.oyoRequired} required, ${a.oyoElite} elite">
         <div class="fill" style="width:${Math.min(100, (100 * w.oyoMin) / oyoMax)}%"></div>
         <div class="mark" style="left:${(100 * a.oyoRequired) / oyoMax}%"><span>Required ${a.oyoRequired}m</span></div>
         <div class="mark" style="left:${(100 * a.oyoElite) / oyoMax}%"><span>Elite ${a.oyoElite}m</span></div>
       </div></div>
     <div class="grid">
-      ${tile('Practices this week', `${w.practicesDone}/${w.practicesExpected}`, fmtMin(w.practiceMin) + ' weighted')}
-      ${tile('Season completion', s.completionPct === null ? '–' : s.completionPct + '%', `${s.practicesDone} of ${s.practicesExpected}${s.makeupsDone ? ` · ${s.makeupsDone} make-up${s.makeupsDone > 1 ? 's' : ''}` : ''}${s.partials === undefined ? '' : `<br>${s.partials} partial${s.partials === 1 ? '' : 's'}`}`)}
-      ${tile('Practice streak', v.streaks.practices, 'in a row')}
-      ${tile('OYO goal streak', v.streaks.oyoWeeks, v.streaks.oyoWeeks === 1 ? 'week' : 'weeks in a row')}
-      ${tile('Season training', fmtMin(s.trainingMin).replace(/m$/, ' min'), fmtNum(s.meters) + ' meters')}
+      ${tile('Practices This Week', `${w.practicesDone}/${w.practicesExpected}`, fmtMin(w.practiceMin) + ' weighted')}
+      ${tile('Season Completion', s.completionPct === null ? '–' : s.completionPct + '%', `${s.practicesDone} of ${s.practicesExpected}${s.makeupsDone ? ` · ${s.makeupsDone} make-up${s.makeupsDone > 1 ? 's' : ''}` : ''}${s.partials === undefined ? '' : `<br>${s.partials} partial${s.partials === 1 ? '' : 's'}`}`)}
+      ${tile('Practice Streak', v.streaks.practices, 'in a row')}
+      ${tile('OYO Goal Streak', v.streaks.oyoWeeks, v.streaks.oyoWeeks === 1 ? 'week' : 'weeks in a row')}
+      ${tile('Season Training', fmtMin(s.trainingMin).replace(/m$/, ' min'), fmtNum(s.meters) + ' meters')}
       ${v.insights ? monthTile(v.insights.month, v.today) : ''}
     </div>
     ${makeups}${madeUp}
-    ${v.own || v.coach ? gmsCard(v.gms, v.coach, v.gmsSummary, v.bests, v.starKey) : starsLine(v.gms)}
-    <div class="card"><h2>Best results</h2>${bestsTable(v)}</div>
+    <div class="card" data-fold="best"><h2>Best Results</h2>${bestsTable(v)}</div>
     ${v.own || v.coach ? pacingCard(v.pacing) : ''}
-    <div class="card"><h2>Weekly training (weighted minutes)</h2>${weeklyChart(v.weekly, 'Weekly training minutes', v.insights && v.insights.load)}
+    <div class="card" data-fold="weekly"><h2>Weekly Training (weighted minutes)</h2>${weeklyChart(v.weekly, 'Weekly training minutes', v.insights && v.insights.load)}
       ${v.insights ? loadNote(v.insights, v.coach) : ''}</div>
     ${v.insights ? progressCard(v.insights, v.coach) : ''}
     <div class="two">
-      <div class="card"><h2>Intensity, last 4 weeks</h2>${zoneBar(v.zones)}</div>
-      <div class="card"><h2>Last 10 practices</h2><div class="dots">
+      <div class="card"><h2>Intensity, Last 4 Weeks</h2>${zoneBar(v.zones)}</div>
+      <div class="card"><h2>Last 10 Practices</h2><div class="dots">
         ${v.recentPractices.slice().reverse().map((r) => `<span class="dot ${r.how === 'Make-up' ? 'mu' : r.how === 'Modified' ? 'mod' : r.done ? 'done' : ''}"
           data-tip="${esc(fmtDay(r.date) + ': ' + (r.how === 'Make-up' ? 'made up ' + fmtDate(r.makeupDate) : r.how === 'Full' ? 'Completed' : r.how))}">${r.how === 'Modified' ? '<b>' : ''}${new Date(r.date + 'T12:00:00').getDate()}${r.how === 'Modified' ? '</b>' : ''}</span>`).join('')}
       </div></div>
     </div>
-    <div class="card"><h2>Tests</h2>${testsTable(v.tests)}</div>
-    ${v.own || v.coach ? workoutsCard(v.workouts, v.yearStart) : `<div class="card"><h2>Recent sessions</h2>${sessionsTable(v.sessions)}</div>`}${footer(v.meta)}`;
+    <div class="card" data-fold="tests"><h2>Tests</h2>${testsTable(v.tests)}</div>
+    ${v.own || v.coach ? workoutsCard(v.workouts, v.yearStart) : `<div class="card"><h2>Recent Sessions</h2>${sessionsTable(v.sessions)}</div>`}${footer(v.meta)}`;
   const notYou = document.getElementById('not-you');
   if (notYou) notYou.onclick = signOut;
   if (v.own || v.coach) loadLogbookCard(id, !!v.own);
@@ -635,6 +649,42 @@ async function showAthlete(id) {
   wireFooter();
   wireWorkouts(v.workouts, v.yearStart);
   wirePacing(v.pacing);
+  makeFoldable(app);
+}
+
+// ---- collapsible boxes on the athlete page (David, 2026-11-30) ----
+// Tap a box title to open or close it. The choice is remembered on this device.
+// To change which boxes start open, edit FOLD_OPEN_BY_DEFAULT. GMS and the other top cards never fold.
+const FOLD_OPEN_BY_DEFAULT = ['makeups'];
+const FOLD_TARGETS = '[data-fold], #pacing, #my-workouts';
+const foldKey = (el) => el.dataset.fold || el.id;
+
+function foldGet(key) {
+  try { const x = localStorage.getItem('fold:' + key); if (x === '1' || x === '0') return x === '1'; } catch { /* storage blocked */ }
+  return FOLD_OPEN_BY_DEFAULT.includes(key);
+}
+function foldSet(key, open) { try { localStorage.setItem('fold:' + key, open ? '1' : '0'); } catch { /* storage blocked */ } }
+
+function makeFoldable(root) {
+  root.querySelectorAll(FOLD_TARGETS).forEach((card) => {
+    const h = card.querySelector(':scope > h2');
+    if (!h || card.classList.contains('fold')) return;
+    const key = foldKey(card);
+    const body = document.createElement('div');
+    body.className = 'fold-body';
+    while (h.nextSibling) body.appendChild(h.nextSibling);
+    card.appendChild(body);
+    card.classList.add('fold');
+    h.classList.add('fold-head');
+    h.tabIndex = 0;
+    h.setAttribute('role', 'button');
+    h.insertAdjacentHTML('beforeend', '<span class="chev" aria-hidden="true"></span>');
+    const set = (open) => { body.hidden = !open; card.classList.toggle('is-open', open); h.setAttribute('aria-expanded', String(open)); };
+    set(foldGet(key));
+    const toggle = () => { const open = body.hidden; set(open); foldSet(key, open); };
+    h.onclick = toggle;
+    h.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
+  });
 }
 
 // ---- my workouts: filter by zone and school year, click in for splits -----
@@ -643,7 +693,7 @@ const WORKOUT_ZONES = ['Aerobic', 'Threshold', 'Anaerobic'];
 const workoutFilter = { year: 'current', zone: '' };   // remembered while the page is open
 
 function workoutsCard(rows, yearStart) {
-  return `<div class="card" id="my-workouts"><h2>My workouts</h2>
+  return `<div class="card" id="my-workouts"><h2>My Workouts</h2>
     <div class="workout-tools">
       <div class="seg" role="group" aria-label="School year">
         <button type="button" data-year="current" aria-pressed="true">This school year</button>
@@ -659,11 +709,11 @@ function workoutList(rows, yearStart) {
   const shown = rows.filter((r) => (workoutFilter.year === 'all' || r.date >= yearStart) && (!workoutFilter.zone || r.zone === workoutFilter.zone));
   if (!shown.length) return '<p class="muted">No workouts match these filters.</p>';
   // Activity, zone and drag sit under the type so the table fits a phone (David, 2026-10-28).
-  return `<div class="table-wrap"><table><tr><th>Date</th><th>Workout</th><th class="r">Min</th><th class="r">Meters</th></tr>
+  return `<div class="table-wrap"><table><tr><th>Date</th><th>Workout</th><th class="r">Min</th><th class="r wtd" data-tip="Weighted minutes: your minutes times the activity weight. Hard work counts in full; easier or lower-intensity work counts for less." tabindex="0">Wtd min</th><th class="r">Meters</th></tr>
     ${shown.map((r) => `<tr><td class="nowrap"><a href="#/workout/${encodeURIComponent(r.id)}">${shortDay(r.date)}</a></td>
-      <td>${esc(r.type)}${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}
+      <td><a href="#/workout/${encodeURIComponent(r.id)}">${esc(r.type)}</a>${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}
         <div class="muted small">${[r.activity, r.zone, r.drag && `drag ${r.drag}`].filter(Boolean).map((x) => esc(x)).join(' · ')}</div></td>
-      <td class="r">${fmtMin(r.minutes)}</td><td class="r">${r.meters ? fmtNum(r.meters) : ''}</td></tr>`).join('')}
+      <td class="r">${fmtMin(r.minutes)}</td><td class="r">${fmtMin(r.weighted)}</td><td class="r">${r.meters ? fmtNum(r.meters) : ''}</td></tr>`).join('')}
   </table></div>`;
 }
 
@@ -684,6 +734,7 @@ function wireWorkouts(rows, yearStart) {
     card.querySelectorAll('[data-year]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.year === workoutFilter.year)));
     card.querySelectorAll('[data-zone]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.zone === workoutFilter.zone)));
     document.getElementById('workout-list').innerHTML = workoutList(rows, yearStart);
+    wireTips(card);
   });
 }
 
@@ -720,10 +771,10 @@ async function showWorkout(id) {
       <div class="grid">
         ${tile('Minutes', fmtMin(w.minutes), `${fmtMin(w.weighted)} weighted`)}
         ${tile('Meters', w.meters ? fmtNum(w.meters) : '–', w.zone ? `Zone ${w.zone}` : 'No zone')}
-        ${w.drag ? tile('Drag factor', w.drag, 'from Logbook') : ''}
+        ${w.drag ? tile('Drag Factor', w.drag, 'from Logbook') : ''}
       </div>
       ${body}</div>
-    ${w.photo ? `<div class="card"><h2>Erg screen</h2>
+    ${w.photo ? `<div class="card"><h2>Erg Screen</h2>
       <a href="/api/photo/${encodeURIComponent(id)}" target="_blank" rel="noopener"><img class="erg-photo" loading="lazy" alt="Photo of the erg screen for this workout" src="/api/photo/${encodeURIComponent(id)}"></a>
       <p class="muted small">Tap photo to enlarge.</p></div>` : ''}${footer(v.meta)}`;
   wireFooter();
@@ -742,7 +793,7 @@ function workSplits(list, rowErg, bike = false) {
 
 function monthTile(m, today) {
   const name = fmtDate(today, { month: 'long' });
-  return tile(`${name} so far`, m.pct === null ? '–' : m.pct + '%', `${m.done} of ${m.expected} practices logged`);
+  return tile(`${name} So Far`, m.pct === null ? '–' : m.pct + '%', `${m.done} of ${m.expected} practices logged`);
 }
 
 function loadNote(ins, coach) {
@@ -776,10 +827,10 @@ function progressCard(ins, coach) {
     : `<div><h3>${TEST_LABELS[test]}</h3><p class="muted">None this school year.</p></div>`;
   const p = ins.projected2k;
   const proj = p ? `<p><b>Estimated 2k: ${fmtTime(p.timeS)}</b> (${fmtTime(p.timeS / 4)})</p>` : '';
-  return `<div class="card"><h2>Progress</h2>
-    <h3>Steady-state split (Aerobic on the erg)</h3>${trend}
+  return `<div class="card" data-fold="progress"><h2>Progress</h2>
+    <h3>Steady-State Split (Aerobic on the Erg)</h3>${trend}
     ${lineChart(ins.steady.map((w) => ({ weekStart: w.weekStart, value: w.splitS })), { caption: 'Steady-state split by week, faster is higher', fmt: fmtTime, invert: true, pad: 1, tipLabel: 'Average split' })}
-    <h3>Tests this school year</h3>${proj}<div class="two">${table('2000m')}${table('20min')}</div></div>`;
+    <h3>Tests This School Year</h3>${proj}<div class="two">${table('2000m')}${table('20min')}</div></div>`;
 }
 
 const MAX_STARS = 5;
@@ -1222,7 +1273,7 @@ async function showStars() {
       <div class="seg" role="group" aria-label="Which results"><button type="button" data-w="season" aria-pressed="${which === 'season'}">Season Best</button><button type="button" data-w="life" aria-pressed="${which === 'life'}">Life Time Best</button></div></div>
       <div class="card gms-std"><b>Gold Medal Standard for Stotesbury Cup</b>
         <div class="gms-keys">${[5, 4, 3, 2, 1].map((n) => star(n, esc([v.starLabels[n], v.starPcts ? (n === 1 ? 'Any Test' : v.starPcts[n] + '%+') : ''].filter(Boolean).join(' · ')))).join('')}</div></div>
-      <div class="tiles">${tile('Average stars', avgStars === null ? '–' : avgStars.toFixed(1), `${tested.length} rowers`)}${tile('At 5 stars', tested.filter((r) => r.stars === 5).length, '100% of GMS or better')}${tile('No test yet', untested.length, 'this school year')}</div>
+      <div class="tiles">${tile('Average Stars', avgStars === null ? '–' : avgStars.toFixed(1), `${tested.length} rowers`)}${tile('At 5 Stars', tested.filter((r) => r.stars === 5).length, '100% of GMS or better')}${tile('No Test Yet', untested.length, 'this school year')}</div>
       <div class="card"><div class="table-wrap"><table class="gmsrank"><tr><th class="r">#</th><th>Athlete</th><th>Stars</th><th class="r">Combined</th><th class="r">2k %</th><th class="r">20' %</th><th>To next star</th><th class="r"><button type="button" class="linkish small" id="gms-all">${tested.length && tested.every((r) => open.has(r.id)) ? 'Collapse all' : 'Expand all'}</button></th></tr>
         ${tested.map((r, i) => `<tr class="gms-row"><td class="r rk">${i + 1}</td><td><a class="nm" href="#/athlete/${esc(r.id)}">${esc(r.name)}</a> <span class="muted small">${esc(r.squad)}</span></td>
           <td><span class="stars" role="img" aria-label="${starWord(r.stars)}">${starText(r.stars)}</span></td>
@@ -1230,7 +1281,7 @@ async function showStars() {
           <td class="muted next-star">${nextTxt(r)}</td>
           <td class="r"><button type="button" class="gms-toggle" data-r="${esc(r.id)}" aria-expanded="${open.has(r.id)}" aria-label="Show results for ${esc(r.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></td></tr>${open.has(r.id) ? `<tr class="gms-detail"><td></td><td colspan="7">${r.used.map((u) => `<div class="gms-used"><b>${TEST_LABELS[u.test]}</b> ${fmtResult(u)} <span class="muted">${split(u)} /500m · ${fmtDate(u.date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${pct(u.gmsPct)} · ${starText(u.stars)}</span></div>`).join('')}</td></tr>` : ''}`).join('')}
       </table></div></div>
-      ${untested.length ? `<div class="card"><h2>No 2k or 20' yet this season</h2><p class="muted small">${untested.map((r) => esc(r.name)).join(', ')}</p></div>` : ''}
+      ${untested.length ? `<div class="card"><h2>No 2k or 20' Yet This Season</h2><p class="muted small">${untested.map((r) => esc(r.name)).join(', ')}</p></div>` : ''}
       <div class="card"><h2>Team Gold Medal Standard</h2>
         <p class="muted small">Best GMS %, through ${fmtDate(cur.throughDate)}${prev ? `, vs last year` : ''}.</p>
         <div class="table-wrap"><table><tr><th>Group</th><th class="r">${esc(cur.schoolYear)}</th>${prev ? `<th class="r">${esc(prev.schoolYear)}</th>` : ''}</tr>
@@ -1268,14 +1319,14 @@ async function showInsights() {
   const noTest = v.rowers.filter((r) => miss2k(r) || miss20(r));
   const rowLink = (r, right) => `<div class="ins-row"><a href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}</a> <span class="muted small">${esc(r.squad)}</span><span class="r">${right}</span></div>`;
   const lb = v.logbook && v.logbook.active ? v.logbook : null;
-  const lbTile = lb ? tile('Missing Logbook account', lb.missing ? lb.missing.length : '–', lb.missing ? 'not connected to Concept2' : 'could not check') : '';
-  const alerts = `<div class="grid">${tile('Overreaching on OYO', over.length, `${v.overreachPct}% or more of Standard`)}${tile('Attendance under 80%', low.length, which === 'recent' ? `last ${v.attendanceRecent} practices` : 'this season')}${tile("Missing a test", noTest.length, "2k or 20' this school year")}${lbTile}</div>
+  const lbTile = lb ? tile('Missing Logbook Account', lb.missing ? lb.missing.length : '–', lb.missing ? 'not connected to Concept2' : 'could not check') : '';
+  const alerts = `<div class="grid">${tile('Overreaching on OYO', over.length, `${v.overreachPct}% or more of Standard`)}${tile('Attendance Under 80%', low.length, which === 'recent' ? `last ${v.attendanceRecent} practices` : 'this season')}${tile("Missing a Test", noTest.length, "2k or 20' this school year")}${lbTile}</div>
     <!-- Layout review (David, 2026-11-16): the short lists side by side, sized to their content; the long one full width below. -->
     <div class="cols ins-cols">
-      <div class="card"><div class="ins-head"><h2>Attendance under 80%</h2><div class="seg" role="group" aria-label="Attendance period"><button type="button" data-att="season" aria-pressed="${which === 'season'}">Season</button><button type="button" data-att="recent" aria-pressed="${which === 'recent'}">Past 2 weeks</button></div></div>
+      <div class="card"><div class="ins-head"><h2>Attendance Under 80%</h2><div class="seg" role="group" aria-label="Attendance period"><button type="button" data-att="season" aria-pressed="${which === 'season'}">Season</button><button type="button" data-att="recent" aria-pressed="${which === 'recent'}">Past 2 weeks</button></div></div>
         <p class="muted small">${which === 'recent' ? `Last ${v.attendanceRecent} practices.` : 'This school year.'} Make-ups count.</p>${low.length ? low.map((r) => rowLink(r, `<b class="num">${pc(r)}%</b>`)).join('') : '<p class="muted">Nobody.</p>'}</div>
-      <div class="card"><h2>Missing a test</h2><p class="muted small">No 2k or 20' this school year${!run.has2k ? " (no team 2k yet)" : ''}.</p>${noTest.length ? noTest.map((r) => rowLink(r, `<span class="muted small">${[miss2k(r) && 'no 2k', miss20(r) && "no 20'"].filter(Boolean).join(', ')}</span>`)).join('') : '<p class="muted">Everyone has both.</p>'}</div>
-      ${lb ? `<div class="card"><h2>Missing Logbook account</h2><p class="muted small">Not connected to Logbook.</p>${!lb.missing ? '<p class="muted">Could not load list. Reload.</p>' : lb.missing.length ? lb.missing.map((r) => rowLink(r, '<img class="c2" src="/icons/concept2.png" alt="" width="18" height="18" style="opacity:.4">')).join('') : '<p class="muted">Everyone is connected.</p>'}</div>` : ''}
+      <div class="card"><h2>Missing a Test</h2><p class="muted small">No 2k or 20' this school year${!run.has2k ? " (no team 2k yet)" : ''}.</p>${noTest.length ? noTest.map((r) => rowLink(r, `<span class="muted small">${[miss2k(r) && 'no 2k', miss20(r) && "no 20'"].filter(Boolean).join(', ')}</span>`)).join('') : '<p class="muted">Everyone has both.</p>'}</div>
+      ${lb ? `<div class="card"><h2>Missing Logbook Account</h2><p class="muted small">Not connected to Logbook.</p>${!lb.missing ? '<p class="muted">Could not load list. Reload.</p>' : lb.missing.length ? lb.missing.map((r) => rowLink(r, '<img class="c2" src="/icons/concept2.png" alt="" width="18" height="18" style="opacity:.4">')).join('') : '<p class="muted">Everyone is connected.</p>'}</div>` : ''}
     </div>
       <div class="card ins-wide"><h2>Overreaching on OYO</h2><p class="muted small">OYO at ${v.overreachPct}%+ of Standard, this week.</p><div class="ins-list">${over.length ? over.map((r) => rowLink(r, `<b class="num">${fmtMin(r.oyo.minutes)}</b> <span class="pill warn">${r.oyo.pct}% of Standard</span>`)).join('') : '<p class="muted">Nobody this week.</p>'}</div></div>
 `;
@@ -1340,7 +1391,7 @@ async function showLogFor() {
   const draw = () => {
     const kind = testKind(), out = S.type === 'practice' && S.status === 'out';
     if (!kind) S.test = null;
-    app.innerHTML = `<div class="head"><div><div class="eyebrow">Coach · Log for an athlete</div><h1>Log activity</h1><p class="muted">Updates in ~5 min.</p></div></div>
+    app.innerHTML = `<div class="head"><div><div class="eyebrow">Coach · Log for an Athlete</div><h1>Log Activity</h1><p class="muted">Updates in ~5 min.</p></div></div>
       <form class="card logfor" id="logfor" novalidate>
         <label class="f">Athlete<select class="in" data-f="athlete"><option value="">Choose an athlete</option>${athletes.map((x) => `<option value="${esc(x.id)}"${x.id === S.athlete ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <label class="f">Activity<select class="in" data-f="activity">${['Erg (RowErg)', 'BikeErg', 'Run', 'Bike', 'Stair stepper', 'Swim', 'Elliptical'].map((a) => `<option value="${esc(a)}"${a === S.activity ? ' selected' : ''}>${a === 'Erg (RowErg)' ? 'Erg (RowErg)' : esc(a)}</option>`).join('')}</select></label>
@@ -1500,8 +1551,8 @@ async function showCompletion() {
   const low = withPct.filter((r) => r.pct < 80).length;
   const open = rows.reduce((n, r) => n + r.cells.filter((c) => c === 'P').length, 0);
   app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><h1>Attendance</h1></div></div>
-    <div class="tiles">${tile('Team present', planned ? Math.round((100 * present) / planned) + '%' : '–')}${mine ? tile('Your make-ups open', own ? own.cells.filter((c) => c === 'P').length : 0) : `${tile('Under 80%', low)}${tile('Make-ups open', open)}`}</div>
-    ${isCoach() && v.markDays ? `<div class="card" id="mark-card"><h2>Change a mark</h2>
+    <div class="tiles">${tile('Team Present', planned ? Math.round((100 * present) / planned) + '%' : '–')}${mine ? tile('Your Make-Ups Open', own ? own.cells.filter((c) => c === 'P').length : 0) : `${tile('Under 80%', low)}${tile('Make-Ups Open', open)}`}</div>
+    ${isCoach() && v.markDays ? `<div class="card" id="mark-card"><h2>Change a Mark</h2>
       <p class="muted small">Fix a wrongly counted practice.</p>
       <div class="markform">
         <label>Athlete<select id="mk-athlete"><option value="">Choose…</option>${[...v.rows].sort((x, y) => x.name.localeCompare(y.name)).map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label>
@@ -1629,7 +1680,7 @@ async function showBalance() {
     const so = (m, f) => (m.ratio === null ? dash : f(m));
     app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">Coaches only</div><h1>Balance</h1></div>
       <div class="bal-ctl">${seg('squad', squad, [['all', 'All'], ['varsity', 'Varsity'], ['novice', 'Novice']])}${seg('sort', sort, [['endurance', 'Endurance'], ['sprint', 'Sprint'], ['name', 'Name']])}</div></div>
-      <div class="tiles">${tile('All three tests', `${v.team.allThree}/${v.team.rowers}`, `last ${months} months`)}${tile("Team 20'", chg('20min'), chgSub('20min'))}${tile('Team 2k', chg('2000m'), chgSub('2000m'))}${tile('Team 100m', chg('100m'), chgSub('100m'))}</div>
+      <div class="tiles">${tile('All Three Tests', `${v.team.allThree}/${v.team.rowers}`, `last ${months} months`)}${tile("Team 20'", chg('20min'), chgSub('20min'))}${tile('Team 2k', chg('2000m'), chgSub('2000m'))}${tile('Team 100m', chg('100m'), chgSub('100m'))}</div>
       <div class="card bal-list${shown.some((r) => r.sprint) ? '' : ' no-sprint'}"><div class="bal-row bal-headrow"><span>Rower</span><span>Watts <span class="muted small">100m / 2k / 20'</span></span><span>Sprint lean</span><span>Endurance lean</span><span></span></div>
         ${shown.map((r) => `<div class="bal-row"><div class="bal-who"><a class="nm" href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}</a>
             <div class="sub muted small">${esc(r.squad)}${[r.sprint && r.sprint.tag, r.endurance && r.endurance.tag].filter(Boolean).map((t) => ` <span class="pill a">${t}</span>`).join('')}</div></div>
@@ -1639,27 +1690,27 @@ async function showBalance() {
       <details class="card bal-check"><summary>Model check</summary>
         <div class="table-wrap"><table><tr><th></th><th class="r">Rowers</th><th class="r">Actual</th><th class="r">Paul's Law</th><th class="r">Tracker rule</th></tr>
           ${[['100m vs 2k', v.sprint], ['2k vs 20’', v.endurance]].map(([n, s]) => `<tr><td>${n}</td><td class="r">${s.rowers}</td><td class="r">${s.ratioPct ?? dash}%</td><td class="r">${s.paulPct ?? dash}%</td><td class="r">${s.trackerPct ?? dash}%</td></tr>`).join('')}</table></div>
-        <h3>Whitman so far</h3>
+        <h3>Whitman So Far</h3>
         <div class="table-wrap"><table><tr><th></th><th class="r">Team middle</th><th class="r">Middle 80%</th><th class="r">Rowers</th><th class="r">Pairs</th></tr>
           <tr><td>20' as % of 2k watts</td><td class="r">${so(mid.endurance, (m) => (m.ratio * 100).toFixed(1) + '%')}</td><td class="r">${mid.endurance.p10 === null ? dash : `${(mid.endurance.p10 * 100).toFixed(1)}% to ${(mid.endurance.p90 * 100).toFixed(1)}%`}</td><td class="r">${mid.endurance.rowers}</td><td class="r">${mid.endurance.pairs}</td></tr>
           <tr><td>100m as multiple of 2k watts</td><td class="r">${so(mid.sprint, (m) => m.ratio.toFixed(2) + '×')}</td><td class="r">${mid.sprint.p10 === null ? dash : `${mid.sprint.p10.toFixed(2)}× to ${mid.sprint.p90.toFixed(2)}×`}</td><td class="r">${mid.sprint.rowers}</td><td class="r">${mid.sprint.pairs}</td></tr></table></div></details>
-      <div class="card bal-help"><h2>How to read this page</h2>
-        <h3>The three tests</h3>
+      <div class="card bal-help"><h2>How to Read This Page</h2>
+        <h3>The Three Tests</h3>
         <ul><li>20': aerobic engine. Built by steady volume.</li><li>2k: race performance. The anchor for both comparisons.</li><li>100m: max strength and power.</li></ul>
-        <h3>Where the lean comes from</h3>
+        <h3>Where the Lean Comes From</h3>
         <ol><li>For each rower, take their 2k and the 20' closest to it in time, from the last ${months} months. Same for the 100m.</li>
           <li>Divide the watts. Example: 20' at 179 W and 2k at 209 W means their 20' holds 86% of their 2k power.</li>
           <li>Do the same for every rower and take the team's middle value. Example: 82%.</li>
           <li>A typical teammate with that 2k would pull 171 W. This rower pulled 179 W, so their endurance lean is +5%.</li></ol>
-        <h3>Reading the bars</h3>
+        <h3>Reading the Bars</h3>
         <ul><li>Right (blue): stronger at that test than their 2k suggests.</li><li>Left (darker blue): weaker than their 2k suggests.</li><li>Sprint-leaning / Endurance-leaning: the top quarter of the team on that bar.</li>
           <li>High endurance lean: the engine is there, so the 2k has room to come up.</li><li>Low endurance lean: the 2k is ahead of their base. More steady work.</li><li>Low sprint lean: strength is the limit.</li></ul>
-        <h3>What it is not</h3>
+        <h3>What It Is Not</h3>
         <ul><li>The comparison is with this team, not an ideal. There are no target numbers yet.</li><li>Size mostly cancels out, because each rower is compared with their own 2k.</li>
           <li>Greyed rows: the two tests were more than about ${weakMonths} months apart, so read them loosely.</li><li>No bar: a test is missing, or fewer than ${v.minTeam} rowers have the pair.</li></ul>
-        <h3>The trend chart</h3>
+        <h3>The Trend Chart</h3>
         <p>Tap a rower for each test's % change.</p>
-        <h3>Model check</h3>
+        <h3>Model Check</h3>
         <p>Whitman's numbers vs Paul's Law.</p></div>
       ${footer(v.meta)}`;
     app.querySelectorAll('[data-squad]').forEach((b) => { b.onclick = () => { squad = b.dataset.squad; draw(); }; });
@@ -1701,7 +1752,7 @@ async function showOyo() {
     const breakWk = which === 'now' ? v.breakWeek : v.lastBreakWeek;
     app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">Week of ${fmtDate(which === 'now' ? v.weekStart : v.lastWeekStart, { month: 'short', day: 'numeric' })}${breakWk ? ' · break week goals' : ''}</div><h1>OYO</h1></div>
       <div class="seg" role="group"><button data-w="now" aria-pressed="${which === 'now'}">This week</button><button data-w="last" aria-pressed="${which === 'last'}">Last week</button></div></div>
-      <div class="tiles">${tile('Goal met, this week', `${metNow}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].required)}` : '')}${tile('Goal met, last week', `${metLast}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].lastWeek.required)}` : '')}${tile('At Elite', elite, rows.length ? `Elite ${fmtMin(rows[0].elite)}` : '')}${tile('Team average', fmtMin(avg), 'weighted minutes')}</div>
+      <div class="tiles">${tile('Goal Met, This Week', `${metNow}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].required)}` : '')}${tile('Goal Met, Last Week', `${metLast}/${v.rowers.length}`, v.rowers.length ? `Required ${fmtMin(v.rowers[0].lastWeek.required)}` : '')}${tile('At Elite', elite, rows.length ? `Elite ${fmtMin(rows[0].elite)}` : '')}${tile('Team Average', fmtMin(avg), 'weighted minutes')}</div>
       <div class="card">${rows.map((r) => {
         const left = Math.max(0, r.required - r.minutes);
         // Bars show percent of Required (the ranking measure), so they run largest to smallest down the list.
@@ -1713,6 +1764,34 @@ async function showOyo() {
           <span class="pill ${r.status === 'short' ? '' : 'a'}">${r.status === 'short' ? fmtMin(left) + ' to go' : 'Met'}</span></div>`;
       }).join('')}</div>${footer(v.meta)}`;
     app.querySelectorAll('[data-w]').forEach((b) => { b.onclick = () => { which = b.dataset.w; render(); }; });
+    wireFooter();
+  };
+  render();
+}
+
+async function showMinutes() {
+  const v = await api('/api/minutes');
+  setNav('minutes');
+  let which = 'season', kind = 'weighted';
+  const mine = me();
+  const render = () => {
+    const val = (r) => r[which][kind];
+    const rows = v.rowers.slice().sort((x, y) => val(y) - val(x) || x.name.localeCompare(y.name));
+    if (mine) rows.sort((x, y) => (y.id === mine.id) - (x.id === mine.id));
+    const max = Math.max(1, ...rows.map(val));
+    const sum = rows.reduce((n, r) => n + val(r), 0);
+    const avg = rows.length ? sum / rows.length : 0;
+    const prac = rows.reduce((n, r) => n + r[which].practice, 0), oyo = rows.reduce((n, r) => n + r[which].oyo, 0);
+    app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">${which === 'season' ? `Since ${fmtDate(v.seasonStart, { month: 'short', day: 'numeric' })}` : `Week of ${fmtDate(v.weekStart, { month: 'short', day: 'numeric' })}`} · practice + make-ups + OYO</div><h1>Total Minutes</h1></div></div>
+      <div class="toggles"><div class="seg" role="group" aria-label="Period"><button data-p="season" aria-pressed="${which === 'season'}">Season</button><button data-p="week" aria-pressed="${which === 'week'}">This week</button></div>
+      <div class="seg" role="group" aria-label="Minutes"><button data-k="weighted" aria-pressed="${kind === 'weighted'}">Weighted</button><button data-k="raw" aria-pressed="${kind === 'raw'}">Raw</button></div></div>
+      <div class="tiles">${tile('Team average', fmtMin(avg), kind === 'weighted' ? 'weighted minutes' : 'raw minutes')}${tile('Team total', fmtMin(sum))}${kind === 'weighted' ? tile('Practice', fmtMin(prac), 'team, weighted') + tile('OYO', fmtMin(oyo), 'team, weighted') : ''}</div>
+      <div class="card">${rows.map((r) => `<div class="oyo-row min-row${mine && mine.id === r.id ? ' me' : ''}"><div class="oyo-who"><a class="nm" href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>
+          ${kind === 'weighted' ? `<div class="sub"><span>Practice ${fmtMin(r[which].practice)}</span> · <span>OYO ${fmtMin(r[which].oyo)}</span></div>` : ''}</div>
+          <div class="meter slim"><div class="fill" style="width:${(100 * val(r)) / max}%"></div></div>
+          <span class="pill a">${fmtMin(val(r))}</span></div>`).join('')}</div>${footer(v.meta)}`;
+    app.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => { which = b.dataset.p; render(); }; });
+    app.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => { kind = b.dataset.k; render(); }; });
     wireFooter();
   };
   render();
@@ -1756,9 +1835,9 @@ function pacingBody(p) {
 
 /** Her most recent 2k or 20' by default; pick any other test from the list or a Pacing link in Best results. */
 function pacingCard(list) {
-  if (!list || !list.length) return `<div class="card" id="pacing"><h2>Test pacing</h2><p class="muted">No test with splits yet.</p></div>`;
+  if (!list || !list.length) return `<div class="card" id="pacing"><h2>Test Pacing</h2><p class="muted">No test with splits yet.</p></div>`;
   const opts = list.map((p) => `<option value="${esc(p.id)}">${TEST_LABELS[p.test]} · ${fmtDate(p.date, { month: 'short', day: 'numeric', year: 'numeric' })}</option>`).join('');
-  return `<div class="card" id="pacing"><h2>Test pacing</h2>
+  return `<div class="card" id="pacing"><h2>Test Pacing</h2>
     ${list.length > 1 ? `<label class="small">Test <select id="pace-pick">${opts}</select></label>` : ''}
     <div id="pace-body">${pacingBody(list[0])}</div></div>`;
 }
@@ -1800,7 +1879,7 @@ function sessionsTable(rows) {
         r.drag && `Drag ${r.drag}`
       ].filter(Boolean).join(' · ');
       return `<tr class="session-row"><td>${fmtDate(r.date)}</td>
-      <td>${esc(r.type)}${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}</td>
+      <td><a href="#/workout/${encodeURIComponent(r.id)}">${esc(r.type)}</a>${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}</td>
       <td>${esc(r.activity)}</td><td class="r">${r.status === 'Out' ? '' : fmtMin(r.minutes)}</td></tr>
       <tr class="detail-row" hidden><td colspan="4" class="small detail">${extra || 'Nothing else logged.'}</td></tr>`;
     }).join('')}
@@ -1955,7 +2034,7 @@ function coachPasswordsCard(pw) {
     : !list.length ? '<p class="muted small">No coach has set a personal password yet.</p>'
       : `<ul class="pw-list">${list.map((c) => `<li><span>${esc(c.name)}${c.you ? ' (you)' : ''}${c.updatedAt ? `<span class="muted small"> · set ${esc(fmtDate(c.updatedAt.slice(0, 10)))}</span>` : ''}</span>
         <button class="btn ghost" type="button" data-reset="${esc(c.key)}" data-name="${esc(c.name)}">Reset</button></li>`).join('')}</ul>`;
-  return `<section class="card" id="coach-pw"><h2>Coach passwords</h2>
+  return `<section class="card" id="coach-pw"><h2>Coach Passwords</h2>
     
     ${rows}<p id="coach-pw-msg" class="small" role="status"></p></section>`;
 }
@@ -1992,7 +2071,7 @@ function athletePasswordsCard(apw) {
     : `<label class="small" for="apw-pick">Athlete</label>
       <select id="apw-pick" class="in">${list.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(label[a.status] || a.status)}</option>`).join('')}</select>
       <button class="btn" type="button" id="apw-reset">Reset password</button>`;
-  return `<section class="card" id="athlete-pw"><h2>Athlete passwords</h2>
+  return `<section class="card" id="athlete-pw"><h2>Athlete Passwords</h2>
     <p class="muted small">Reset gives a temporary password.</p>
     ${body}<p id="athlete-pw-msg" class="small" role="status"></p></section>`;
 }
@@ -2143,6 +2222,7 @@ async function route() {
     if (page === 'balance' && isCoach()) return await showBalance();
     if (page === 'settings' && isCoach()) return await showSettings();
     if (page === 'oyo') return await showOyo();
+    if (page === 'minutes') return await showMinutes();
     if (page === 'athlete' && arg) return await showAthlete(decodeURIComponent(arg));
     if (page === 'workout' && arg) return await showWorkout(decodeURIComponent(arg));
     const m = me();

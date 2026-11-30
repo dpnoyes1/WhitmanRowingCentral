@@ -1,6 +1,7 @@
 // Slack side of the plan-flag buttons: signature check, the Sheet call, and the
 // message updates. Pure and injectable so tests run with fake Slack and a fake Sheet.
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { FEED_WRITE_ACTIONS, refreshAfterWrite } from './feed.mjs';
 
 const TOLERANCE_S = 300;
 
@@ -17,11 +18,17 @@ export function signatureValid(secret, headers, raw, nowS = Date.now() / 1000) {
 /** The Sheet's feed endpoint (an Apps Script web app) with the feed key. Throws on any problem. */
 export async function callSheet(env, fetchImpl, body, { retries = 0, delayMs = 4000 } = {}) {
   for (let attempt = 0; ; attempt++) {
-    try { return await callSheetOnce(env, fetchImpl, body); } catch (err) {
+    try { return await afterSave(env, body, await callSheetOnce(env, fetchImpl, body)); } catch (err) {
       if (attempt >= retries || !err.busy) throw err;
       await new Promise((r) => setTimeout(r, delayMs));
     }
   }
+}
+
+// A save that changes the feed also refreshes the site's copy (feed.mjs refreshAfterWrite).
+async function afterSave(env, body, out) {
+  if (body && FEED_WRITE_ACTIONS.has(body.action) && !(out && (out.status === 'invalid' || out.error))) await refreshAfterWrite(env);
+  return out;
 }
 
 async function callSheetOnce(env, fetchImpl, body) {

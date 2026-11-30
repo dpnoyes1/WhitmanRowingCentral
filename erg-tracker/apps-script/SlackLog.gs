@@ -236,9 +236,11 @@ function slackSave_(body, rid, dedupe, typedName, makeAnswers, hooks) {
     var squads = {};
     roster.forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
     var flagged = planFlagsAfterSave_(result.entry, squads);
+    var warnOn = athleteIncompleteMsgsOn_(getSettings());
+    if (!warnOn) flagged = false;   // athlete reply stays quiet; coaches were still told (David, 2026-11-30)
     var e = result.entry;
     return { status: 'ok', entryId: e['Entry ID'], athlete: String(athlete.Name).trim(), sessionType: e['Session type'], entryStatus: e.Status,
-      activity: e.Activity || '', pieces: result.intervals.length, flagged: flagged, test: result.benchmark ? result.benchmark.Test : '',
+      activity: e.Activity || '', pieces: result.intervals.length, flagged: flagged, athleteWarnings: warnOn, test: result.benchmark ? result.benchmark.Test : '',
       notifySlackId: slackFyiTarget_(access.role, athlete, body.slackUserId), by: e['Entered by'] };
   } catch (err) {
     logChange_({ Who: 'slack', Tab: '(slack)', 'Row ID': rid, Note: 'SLACK LOG ERROR: ' + err.message });

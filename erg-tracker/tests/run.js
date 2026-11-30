@@ -944,6 +944,28 @@ test('plan flags: only recent Full entries short of plan, once, until a coach de
   assert.ok(g.OPS_TRIGGERS.indexOf('sweepPlanFlags') >= 0);
 });
 
+test('erg entries with no Zone take the matching plan zone (David, 2026-11-30)', () => {
+  const W = [
+    { 'Workout ID': 'ZA', Name: '4 x 15:00', 'Piece #': 1, Reps: 4, 'Work type': 'Time', Work: '15:00', Rest: '1:30', Zone: 'Aerobic' },
+    { 'Workout ID': 'ZT', Name: '4 x 4:00', 'Piece #': 1, Reps: 4, 'Work type': 'Time', Work: '4:00', Rest: '3:00', Zone: 'Threshold' }
+  ];
+  const day = D(2026, 11, 18);
+  const sched = [{ Date: day, Squad: 'All', Session: 'Practice', 'Workout ID': 'ZA', Published: true, Order: 1 }];
+  const e = { 'Entry ID': 'EZ', 'Athlete ID': 'A901', Date: day, 'Session type': 'Practice', Status: 'Full', Activity: 'Erg (RowErg)', 'Submitted at': '2026-11-18 17:00' };
+  const ivs = [1, 2, 3, 4].map((n) => ({ 'Entry ID': 'EZ', 'Interval #': n, 'Work s': 900, 'Work m': 3300 }));
+  const best = g.plannedBest(e, 'Varsity', sched, W, ivs);
+  assert.strictEqual(g.feedPlanZone_(e, best), 'Aerobic');
+  assert.strictEqual(g.feedPlanZone_({ ...e, Activity: 'Run' }, best), '', 'non-erg keeps its own zone');
+  assert.strictEqual(g.feedPlanZone_({ ...e, 'Benchmark ID': 'B1' }, best), '', 'a test keeps its own zone');
+  assert.strictEqual(g.feedPlanZone_(e, { ...best, poor: true }), '', 'a poor guess gives no zone');
+  assert.strictEqual(g.feedPlanZone_(e, null), '', 'no plan that day');
+  const oyo = { ...e, 'Session type': 'OYO', 'Work s': 1861 };
+  assert.strictEqual(g.feedPlanZone_(oyo, null), 'Aerobic', 'OYO erg over 31:00 is steady');
+  assert.strictEqual(g.feedPlanZone_({ ...oyo, 'Work s': 1860 }, null), '', '31:00 or less stays blank (30r20)');
+  assert.strictEqual(g.feedPlanZone_({ ...oyo, 'Main set': '30r20 test', 'Work s': 3600 }, null), '', 'a test is never steady');
+  assert.strictEqual(g.feedPlanZone_({ ...oyo, Activity: 'Run' }, null), '');
+});
+
 test('matching several workouts (David, 2026-11-21): total-row saves, poor guesses, ties in the order done', () => {
   const s = planSettings();
   const W = [
@@ -1127,6 +1149,9 @@ test('incomplete workouts (David, 2026-11-17): stopped early, best of several wo
   const ros = { 'Slack member ID': 'UFAKE01' };
   assert.ok(/under half of the planned workout. It counts as Completed/.test(g.logbookFlagNotice({ Date: '' }, ros, true).notice), 'Logbook DM says under half, still Completed');
   assert.ok(/counts as Completed for now/.test(g.logbookFlagNotice({ Date: '' }, ros, false).notice));
+  assert.strictEqual(g.athleteIncompleteMsgsOn_({}), false, 'athlete incomplete messages are off unless Settings says on');
+  assert.strictEqual(g.athleteIncompleteMsgsOn_({ 'athlete.incomplete_msgs': 'off' }), false);
+  assert.strictEqual(g.athleteIncompleteMsgsOn_({ 'athlete.incomplete_msgs': 'On' }), true);
   const onlyWarm = wf([eW], ivW);
   assert.deepStrictEqual(onlyWarm[0].entryIds, ['EW'], 'only the warm-up logged: it carries the day\'s Modified mark');
   assert.ok(/Not logged: 40 min steady, 20 min steady|Not logged: .*40/.test(onlyWarm[0].flag), onlyWarm[0].flag);
@@ -2192,5 +2217,22 @@ test("1' test: Config, Form answers, Logbook shape, site and /log detection", ()
   assert.strictEqual(sa[g.Q.D_METERS], '330');
   // no GMS, no stars
   assert.strictEqual(g.gmsPercent('1min', 330, 150), null);
+});
+test('no workout assigned = never an absence (David, 2026-11-30)', () => {
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const d = (y, m, dd) => new (vm.runInContext('Date', ctx))(y, m - 1, dd);
+  const day = (x) => (x instanceof (vm.runInContext('Date', ctx)) ? `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` : '');
+  const row = (dt, squad, pub, id = 'W1', session = 'Practice') => ({ Date: dt, Squad: squad, Session: session, 'Workout ID': id, Published: pub });
+  const sch = [row(d(2026, 11, 25), 'All', true), row(d(2026, 11, 30), 'Varsity', true), row(d(2026, 12, 1), 'All', false), row(d(2026, 12, 2), 'All', true, 'W2', 'OYO')];
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-11-25', sch, day)), []);              // All covers everyone
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-11-26', sch, day)), ['Varsity', 'Novice']);  // Thanksgiving: nothing assigned
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-11-30', sch, day)), []);              // novice does the Varsity workout
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-12-01', sch, day)), ['Varsity', 'Novice']);  // unpublished is hidden from athletes
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-12-02', sch, day)), ['Varsity', 'Novice']);  // an OYO row is not practice
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-12-03', [row(d(2026, 12, 3), 'Novice', true)], day)), ['Varsity']);
+  // Make-ups never open for a day with no workout.
+  const pr = [{ date: '2026-11-26', squad: 'Girls', canceled: false, noWorkout: ['Varsity', 'Novice'] }, { date: '2026-11-25', squad: 'Girls', canceled: false, noWorkout: [] }];
+  assert.deepStrictEqual(plain(g.openMakeups_('Varsity', '2026-11-30', pr, [])), ['2026-11-25']);
+  assert.deepStrictEqual(plain(g.openMakeups_('Novice', '2026-11-30', [{ ...pr[0], noWorkout: ['Varsity'] }], [])), ['2026-11-26']);
 });
 console.log(`${passed} tests passed`);

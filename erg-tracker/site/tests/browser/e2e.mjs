@@ -47,14 +47,14 @@ flow('sign in: wrong password, first sign-in picks a password, birthday then ref
   // A coach signs in with name and birthday and sees the coach tools.
   page = await newPage(browser, 1280);
   await signInCoach(page, server.url);
-  assert.ok(await page.isVisible('#nav-plan'), 'coach sees Plan workouts');
+  assert.ok(await page.isVisible('#nav-plan'), 'coach sees Plan Workouts');
   await page.context().close();
 });
 
 flow('plan: add a workout to Thursday, it shows on that day', async ({ browser, server }) => {
   const page = await newPage(browser, 1280);
   await signInCoach(page, server.url, '#/plan');
-  assert.equal(await page.textContent('#app h1'), 'Plan workouts');
+  assert.equal(await page.textContent('#app h1'), 'Plan Workouts');
   await page.click('[data-day="2026-10-22"]');
   await page.click('[data-add="2026-10-22"]');
   await page.fill('input[data-k=nl]', '2 x 20:00 with 1:00 rest, aerobic');
@@ -186,7 +186,7 @@ flow('plan: an open workout (any activity, 60 minutes) saves with no activity or
 flow('log activity: an athlete logs a run and it reaches the Sheet', async ({ browser, server }) => {
   const page = await newPage(browser, 390);
   await signInAthlete(page, server.url, server.athlete, '#/logrun');
-  assert.equal(await page.textContent('#app h1'), 'Log activity');
+  assert.equal(await page.textContent('#app h1'), 'Log Activity');
   await page.fill('[data-f=dist]', '3.1');
   await page.locator('[data-f=time]').pressSequentially('2530');   // the phone number pad has no colon
   assert.equal(await page.inputValue('[data-f=time]'), '25:30');
@@ -252,6 +252,21 @@ flow('OYO page: an athlete sees their own row first, a coach sees plain ranking'
   await signInCoach(page, server.url, '#/oyo');
   await page.waitForSelector('.oyo-row');
   assert.equal(await page.$$eval('.oyo-row.me', (els) => els.length), 0);
+  await page.context().close();
+});
+
+flow('Total minutes page: own row first, toggles change the numbers', async ({ browser, server }) => {
+  let page = await newPage(browser, 390);
+  await signInAthlete(page, server.url, server.athlete, '#/minutes');
+  await page.waitForSelector('.min-row');
+  assert.equal(await page.$$eval('.min-row', (els) => els[0].classList.contains('me')), true, 'own row is not first');
+  const first = await page.$$eval('.min-row .pill', (els) => els.map((e) => e.textContent));
+  await page.click('[data-p="week"]');
+  const week = await page.$$eval('.min-row .pill', (els) => els.map((e) => e.textContent));
+  assert.notDeepEqual(first, week, 'This week did not change the minutes');
+  await page.click('[data-k="raw"]');
+  assert.equal(await page.$$eval('.min-row .sub', (els) => els.length), 0, 'Raw hides the practice/OYO split');
+  assert.equal(page.errors.length, 0, page.errors.join('; '));
   await page.context().close();
 });
 
