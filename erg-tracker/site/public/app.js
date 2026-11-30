@@ -344,7 +344,7 @@ function weeklyChart(rows, caption, load = null, tall = false) {
 
 /** One 100% bar of minutes by zone, easy (Aerobic) to hard (Anaerobic). */
 function zoneBar(z) {
-  const zones = ['Aerobic', 'Threshold', 'Anaerobic'];
+  const zones = ['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic'];
   const total = zones.reduce((s, k) => s + (z[k] || 0), 0);
   if (!total) return '<p class="empty">No sessions logged yet.</p>';
   const seg = zones.map((k, i) => {
@@ -689,7 +689,7 @@ function makeFoldable(root) {
 
 // ---- my workouts: filter by zone and school year, click in for splits -----
 
-const WORKOUT_ZONES = ['Aerobic', 'Threshold', 'Anaerobic'];
+const WORKOUT_ZONES = ['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic'];
 const workoutFilter = { year: 'current', zone: '' };   // remembered while the page is open
 
 function workoutsCard(rows, yearStart) {
@@ -704,7 +704,7 @@ function workoutsCard(rows, yearStart) {
     <div id="workout-list">${workoutList(rows, yearStart)}</div></div>`;
 }
 
-/** Rows for the current filter. Zone filter is on the Zone tag (Aerobic, Threshold, Anaerobic). */
+/** Rows for the current filter. Zone filter is on the Zone tag (Aerobic, 2k Threshold, 20' Threshold, Anaerobic). */
 function workoutList(rows, yearStart) {
   const shown = rows.filter((r) => (workoutFilter.year === 'all' || r.date >= yearStart) && (!workoutFilter.zone || r.zone === workoutFilter.zone));
   if (!shown.length) return '<p class="muted">No workouts match these filters.</p>';

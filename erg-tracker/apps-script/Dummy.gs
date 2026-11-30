@@ -55,9 +55,9 @@ var DUMMY_WORKOUTS = [
   ['W04', 'Variable intervals', [[1, 'Distance', '2000', '8:00', '', 'Anaerobic', ''], [1, 'Distance', '1500', '6:00', '', 'Anaerobic', ''],
     [1, 'Distance', '1000', '4:00', '', 'Anaerobic', ''], [1, 'Distance', '500', '2:00', '', 'Anaerobic', ''], [1, 'Distance', '250', '', '', 'Anaerobic', '']]],
   ['W05', '8 x 500m start every 3:30', [[8, 'Distance', '500', '', '3:30', 'Anaerobic', '']]],
-  ['W06', '6 x 1000m r3:00', [[6, 'Distance', '1000', '3:00', '', 'Threshold', '26']]],
+  ['W06', '6 x 1000m r3:00', [[6, 'Distance', '1000', '3:00', '', '2k Threshold', '26']]],
   ['W07', '2 x 5000m r5:00', [[2, 'Distance', '5000', '5:00', '', 'Aerobic', '22']]],
-  ['W08', "20' test", [[1, 'Time', '20:00', '', '', 'Threshold', '']]],
+  ['W08', "20' test", [[1, 'Time', '20:00', '', '', "20' Threshold", '']]],
   ['W09', '2k test', [[1, 'Distance', '2000', '', '', 'Anaerobic', '']]],
   ['W10', "Novice 4 x 6' r2:00", [[4, 'Time', '6:00', '2:00', '', 'Aerobic', '22']]],
   ['W11', "OYO 60' steady", [[1, 'Time', '60:00', '', '', 'Aerobic', '']]]
@@ -113,7 +113,7 @@ function dummyIntervals_(rng, pieces, baseWatts, settings, effort, bike) {
       var workS = p.workType === 'Time' ? p.workS : roundTenths_(p.workM / 500 * split);
       var workM = p.workType === 'Time' ? Math.round(p.workS / split * 500) : p.workM;
       var restS = p.startEveryS ? roundTenths_(Math.max(p.startEveryS - workS, 30)) : p.restS || '';
-      var rateMid = { Aerobic: 20, Threshold: 25, Anaerobic: 30 }[p.zone] || 20;
+      var rateMid = { Aerobic: 20, '2k Threshold': 25, "20' Threshold": 25, Anaerobic: 30 }[p.zone] || 20;
       out.push({
         'Work s': workS,
         'Work m': bike ? Math.round(workM * 2.1) : workM,
@@ -252,10 +252,10 @@ function buildDummyData(opts) {
     return new Date(day.getFullYear(), day.getMonth(), day.getDate(), late ? rng.int(7, 21) : rng.int(19, 22), rng.int(0, 59));
   };
   var enteredBy = function (a) { return rng.chance(0.92) ? a.name : rng.pick(coaches); };
-  var rpe = function (zone) { return { Aerobic: rng.int(3, 6), Threshold: rng.int(7, 8), Anaerobic: rng.int(8, 9) }[zone] || 5; };
+  var rpe = function (zone) { return { Aerobic: rng.int(3, 6), '2k Threshold': rng.int(7, 8), "20' Threshold": rng.int(7, 8), Anaerobic: rng.int(8, 9) }[zone] || 5; };
   var hr = function (a, zone) {
     if (!a.hr) return '';
-    var lo = { Aerobic: 148, Threshold: 168, Anaerobic: 180 }[zone] || 140;
+    var lo = { Aerobic: 148, '2k Threshold': 168, "20' Threshold": 168, Anaerobic: 180 }[zone] || 140;
     return lo + rng.int(0, 10);
   };
 
@@ -313,7 +313,7 @@ function buildDummyData(opts) {
     var entry = addEntry({
       'Submitted at': at, 'Date': date, 'Athlete ID': a.id, 'Athlete': a.name, 'Entered by': by,
       'Session type': 'Practice', 'Status': 'Full', 'Activity': 'Erg (RowErg)', 'Warmup s': rng.pick([900, 1200]),
-      'Cooldown s': 600, 'Main set': (timed ? '2000m' : '20min') + ' test', 'Zone': timed ? 'Anaerobic' : 'Threshold',
+      'Cooldown s': 600, 'Main set': (timed ? '2000m' : '20min') + ' test', 'Zone': timed ? 'Anaerobic' : "20' Threshold",
       'RPE': rng.int(9, 10), 'Avg HR': a.hr ? rng.int(186, 198) : '', 'Drag factor': a.drag, 'Benchmark ID': benchId
     }, [{ 'Work s': timed ? timeS : 1200, 'Work m': timed ? 2000 : meters, 'Avg rate': rate, 'Rest s': '', 'Rest m': '' }]);
     data.benchmarks.push({

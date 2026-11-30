@@ -2,7 +2,14 @@
 // (CLAUDE.md rule 2: raw data is stored, multipliers and goals apply here).
 // Pure functions: dates are 'YYYY-MM-DD' strings, times seconds.
 
-export const ZONES = ['Aerobic', 'Threshold', 'Anaerobic'];
+// Threshold is two zones, each tied to its own test (David, 2026-11-30). Old rows tagged plain "Threshold" are read as one of them.
+export const ZONES = ['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic'];
+
+/** The old single "Threshold" tag -> 20' Threshold when the main set names a 20-minute piece, else 2k Threshold. Other zones pass through. */
+export function normZone(zone, mainSet = '') {
+  if (zone !== 'Threshold') return zone;
+  return /(^|[^\d:.])20\s*(min|'|:00)/i.test(String(mainSet || '')) ? "20' Threshold" : '2k Threshold';
+}
 export const TESTS = ['2000m', '20min', '500m', '100m', '1min', '30r20'];
 export const TEST_LABELS = { '2000m': '2k', '20min': "20'", '500m': '500m', '100m': '100m', '1min': "1'", '30r20': '30r20' };
 /** Tests scored in meters (higher is better) and how many seconds they last. The 1' has no GMS and no stars. */
@@ -253,7 +260,8 @@ export function zoneMinutes(entries, from, to) {
   const z = Object.fromEntries(ZONES.map((k) => [k, 0]));
   entries.forEach((e) => {
     if (e.date < from || e.date > to || e.status === 'Out') return;
-    if (z.hasOwnProperty(e.zone)) z[e.zone] += (e.workS || 0) / 60;
+    const zone = normZone(e.zone, e.mainSet);
+    if (z.hasOwnProperty(zone)) z[zone] += (e.workS || 0) / 60;
     z.Aerobic += warmCoolS(e) / 60;
   });
   return z;

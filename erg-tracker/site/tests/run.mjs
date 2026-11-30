@@ -210,10 +210,20 @@ test('warm-up and cool-down: erg only, split must be faster than 3:00/500m, rest
   assert.strictEqual(S.rawMinutes({ ...erg, activity: 'SkiErg', workM: 5100 }), 30);  // not rowing or BikeErg
   assert.strictEqual(S.rawMinutes({ ...erg, activity: 'Run', workM: 5100 }), 30);
   // Counted warm-up and cool-down go to Aerobic, whatever the session's zone.
-  const z = S.zoneMinutes([{ ...erg, workM: 5100, zone: 'Threshold', date: '2026-10-20' }], '2026-10-19', '2026-10-25');
-  assert.strictEqual(z.Threshold, 30);
+  const z = S.zoneMinutes([{ ...erg, workM: 5100, zone: '2k Threshold', date: '2026-10-20' }], '2026-10-19', '2026-10-25');
+  assert.strictEqual(z['2k Threshold'], 30);
   assert.strictEqual(z.Aerobic, 15);
-  assert.deepStrictEqual(Object.keys(z), ['Aerobic', 'Threshold', 'Anaerobic']);
+  assert.deepStrictEqual(Object.keys(z), ['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic']);
+  // Old plain "Threshold" rows count under the zone their main set names (David, 2026-11-30).
+  const old = S.zoneMinutes([
+    { ...erg, workM: 0, zone: 'Threshold', mainSet: '4 x 1000m', date: '2026-10-20' },
+    { ...erg, workM: 0, zone: 'Threshold', mainSet: "20' test", date: '2026-10-21' },
+    { ...erg, workM: 0, zone: "20' Threshold", date: '2026-10-22' }], '2026-10-19', '2026-10-25');
+  assert.strictEqual(old['2k Threshold'], 30);
+  assert.strictEqual(old["20' Threshold"], 60);
+  assert.strictEqual(S.normZone('Threshold', '2000m test'), '2k Threshold');
+  assert.strictEqual(S.normZone('Threshold', '20min test'), "20' Threshold");
+  assert.strictEqual(S.normZone('Aerobic', '20min'), 'Aerobic');
 });
 
 test('OYO minimum piece length: run 10, bike 20, other cardio 15; practices unaffected', () => {
@@ -2397,7 +2407,7 @@ test('my workouts: own and coaches see splits, teammates and strangers do not', 
   // Her workout list: this school year's workouts with splits, every zone tag she logged.
   let body = await (await get('/api/athlete/A901', her)).json();
   assert.ok(body.workouts.length > 0 && body.workouts.every((w) => w.id && w.status !== 'Out'));
-  assert.ok(body.workouts.some((w) => w.zone === 'Threshold'), 'zone tags come through');
+  assert.ok(body.workouts.some((w) => w.zone === "20' Threshold"), 'zone tags come through');
   assert.strictEqual((await (await get('/api/athlete/A902', her)).json()).workouts.length, 0, 'teammates get no list');
   // Her own workout: totals plus splits for the current school year.
   const mine = body.workouts.find((w) => w.date >= body.yearStart && feed.logged.some((l) => l.id === w.id));
@@ -3046,15 +3056,15 @@ test('weights page: coaches only, goes to the Sheet with the feed key, weight ne
 test('plan page: a saved workout loads back into the builder, or says it cannot', () => {
   const plain = { act: 'Erg (RowErg)', unit: 'mi', paceOn: false, pace: '' };
   const round = (B) => fromPieces(buildPieces({ ...plain, ...B }).pieces, 'x');
-  const base = { cat: 'Threshold', by: 'distance', rows: { distance: [{ w: '2000', r: '8:00' }, { w: '1500', r: '' }], time: [] } };
-  assert.deepStrictEqual(round({ ...base, type: 'intervals', n: '8', work: '500', rest: '2:00' }), { ...plain, name: 'x', cat: 'Threshold', by: 'distance', type: 'intervals', n: '8', work: '500', rest: '2:00' });
-  assert.deepStrictEqual(round({ ...base, by: 'time', type: 'single', single: '30:00' }), { ...plain, name: 'x', cat: 'Threshold', by: 'time', type: 'single', single: '30:00' });
-  assert.deepStrictEqual(round({ ...base, type: 'variable' }), { ...plain, name: 'x', cat: 'Threshold', by: 'distance', type: 'variable', rows: [{ w: '2000', r: '8:00' }, { w: '1500', r: '' }] });
+  const base = { cat: '2k Threshold', by: 'distance', rows: { distance: [{ w: '2000', r: '8:00' }, { w: '1500', r: '' }], time: [] } };
+  assert.deepStrictEqual(round({ ...base, type: 'intervals', n: '8', work: '500', rest: '2:00' }), { ...plain, name: 'x', cat: '2k Threshold', by: 'distance', type: 'intervals', n: '8', work: '500', rest: '2:00' });
+  assert.deepStrictEqual(round({ ...base, by: 'time', type: 'single', single: '30:00' }), { ...plain, name: 'x', cat: '2k Threshold', by: 'time', type: 'single', single: '30:00' });
+  assert.deepStrictEqual(round({ ...base, type: 'variable' }), { ...plain, name: 'x', cat: '2k Threshold', by: 'distance', type: 'variable', rows: [{ w: '2000', r: '8:00' }, { w: '1500', r: '' }] });
   // A run by distance is stored in meters and comes back in the unit typed; a custom pace target survives the round trip.
   const runB = { ...base, act: 'Run', type: 'single', by: 'distance', single: '3.1', unit: 'mi', paceOn: true, pace: '8:00' };
   const runPieces = buildPieces(runB).pieces;
   assert.deepStrictEqual({ w: runPieces[0].work, a: runPieces[0].activity, u: runPieces[0].unit, p: runPieces[0].pace }, { w: '4989', a: 'Run', u: 'mi', p: '8:00' });
-  assert.deepStrictEqual({ ...round(runB) }, { name: 'x', cat: 'Threshold', by: 'distance', act: 'Run', unit: 'mi', paceOn: true, pace: '8:00', type: 'single', single: '3.1' });
+  assert.deepStrictEqual({ ...round(runB) }, { name: 'x', cat: '2k Threshold', by: 'distance', act: 'Run', unit: 'mi', paceOn: true, pace: '8:00', type: 'single', single: '3.1' });
   assert.strictEqual(round({ ...runB, unit: 'km', single: '5' }).single, '5', 'kilometers come back as typed');
   assert.strictEqual(buildPieces({ ...runB, pace: '7' }).err.startsWith('Type the pace target'), true);
   assert.ok(buildPieces({ ...runB, single: 'far' }).err);
@@ -3230,7 +3240,10 @@ test('Add workout builder: plain language fills Single, Intervals and Variable; 
   const a = parseNL('2 × 30:00 with 1:30 rest, aerobic, Monday');
   assert.deepStrictEqual([a.type, a.by, a.n, a.work, a.rest, a.cat, a.day], ['intervals', 'time', '2', '30:00', '1:30', 'Aerobic', 0]);
   const b = parseNL('4 x 2000 m with 4:00 rest, threshold, Wednesday');
-  assert.deepStrictEqual([b.type, b.by, b.n, b.work, b.rest, b.cat, b.day], ['intervals', 'distance', '4', '2000', '4:00', 'Threshold', 2]);
+  assert.deepStrictEqual([b.type, b.by, b.n, b.work, b.rest, b.cat, b.day], ['intervals', 'distance', '4', '2000', '4:00', '2k Threshold', 2]);
+  assert.strictEqual(parseNL("20 min threshold").cat, "20' Threshold");
+  assert.strictEqual(parseNL("2 x 20' threshold").cat, "20' Threshold");
+  assert.strictEqual(parseNL('4 x 1000 threshold').cat, '2k Threshold');
   const v = parseNL('variable 2000, 1500, 1000, 500, 250 with 8, 6, 4, 2 min rest');
   assert.strictEqual(v.type, 'variable'); assert.deepStrictEqual(v.rows.map((r) => r.r), ['8:00', '6:00', '4:00', '2:00', '']);
   assert.strictEqual(parseNL('6000 m steady').single, '6000');

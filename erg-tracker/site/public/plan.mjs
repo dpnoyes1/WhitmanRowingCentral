@@ -3,8 +3,8 @@
 // workout); tap a workout to edit, delete or publish it; arrows reorder a day. Saves go to the Sheet's Workouts and
 // Schedule tabs through /api/workouts, so the Sheet checks every piece. Coaches only.
 const DAYFULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const CATS = ['Aerobic', 'Threshold', 'Sprint', 'Benchmark', 'Other'];
-const ZONE_OF = { Aerobic: 'Aerobic', Threshold: 'Threshold', Sprint: 'Anaerobic' };   // Benchmark and Other: no zone
+const CATS = ['Aerobic', '2k Threshold', "20' Threshold", 'Sprint', 'Benchmark', 'Other'];
+const ZONE_OF = { Aerobic: 'Aerobic', '2k Threshold': '2k Threshold', "20' Threshold": "20' Threshold", Sprint: 'Anaerobic' };   // Benchmark and Other: no zone
 const PRESET = {
   distance: () => [{ w: '2000', r: '8:00' }, { w: '1500', r: '6:00' }, { w: '1000', r: '4:00' }, { w: '500', r: '2:00' }, { w: '250', r: '' }],
   time: () => [{ w: '20:00', r: '3:00' }, { w: '15:00', r: '2:00' }, { w: '10:00', r: '1:00' }, { w: '5:00', r: '' }]
@@ -30,8 +30,8 @@ const paceUnit = (B) => (B.act === RUN ? (B.unit === 'km' ? 'per km' : 'per mile
 /** Plain-language text -> builder fields. Exported for the tests. */
 export function parseNL(s) {
   const t = String(s).toLowerCase().replace(/×/g, 'x').replace(/\s+/g, ' ').trim(), o = {}, tm = (x) => (x.includes(':') ? x : x + ':00');
-  const c = [['aerobic', 'Aerobic'], ['steady', 'Aerobic'], ['threshold', 'Threshold'], ['anaerobic', 'Sprint'], ['sprint', 'Sprint'], ['benchmark', 'Benchmark'], ['test', 'Benchmark']].find(([w]) => t.includes(w));
-  if (c) o.cat = c[1];
+  const c = [['aerobic', 'Aerobic'], ['steady', 'Aerobic'], ['threshold', '2k Threshold'], ['anaerobic', 'Sprint'], ['sprint', 'Sprint'], ['benchmark', 'Benchmark'], ['test', 'Benchmark']].find(([w]) => t.includes(w));
+  if (c) o.cat = c[1] === '2k Threshold' && /\b20\s*(min|')|\b20:00/.test(t) ? "20' Threshold" : c[1];
   if (/\brun(s|ning)?\b/.test(t)) { o.act = RUN; o.unit = /\bkm\b|kilomet/.test(t) ? 'km' : 'mi'; }
   const di = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].findIndex((d) => new RegExp('\\b' + d).test(t));
   if (di >= 0) o.day = di;
@@ -137,7 +137,7 @@ export function fromPieces(pieces, name = '') {
   if (zones.size !== 1) return null;
   const by = pieces[0].workType === 'Time' ? 'time' : 'distance';
   const ok = (v) => (by === 'time' ? tsec(v) !== null : dnum(v) !== null);
-  const cat = { Aerobic: 'Aerobic', Threshold: 'Threshold', Anaerobic: 'Sprint', '': 'Other' }[[...zones][0]];
+  const cat = { Aerobic: 'Aerobic', '2k Threshold': '2k Threshold', "20' Threshold": "20' Threshold", Threshold: '2k Threshold', Anaerobic: 'Sprint', '': 'Other' }[[...zones][0]];
   if (!cat || pieces.some((p) => !ok(p.work || '') || (p.rest && tsec(p.rest) === null))) return null;
   // A run by distance is kept in meters; show it back in the unit the coach typed.
   const shown = (p) => (by === 'time' ? p.work : act === RUN ? String(Math.round(+clean(p.work) / (unit === 'km' ? 1000 : MILE) * 100) / 100) : clean(p.work));

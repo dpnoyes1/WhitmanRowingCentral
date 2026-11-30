@@ -16,7 +16,7 @@ var WORKOUT_UNSAVE_ACTION = 'workout-unsave';
 var WORKOUT_MAX_PIECES = 12;
 var WORKOUT_SQUADS = ['All', 'Varsity', 'Novice'];
 var WORKOUT_SESSIONS = ['Practice', 'OYO'];
-var WORKOUT_ZONES = ['', 'Aerobic', 'Threshold', 'Anaerobic'];
+var WORKOUT_ZONES = [''].concat(ZONES);
 
 /** Next free Workout ID of the form W<number> (IDs that do not match are ignored). Pure. */
 function workoutNextId_(existingIds) {
@@ -50,7 +50,7 @@ function workoutPieceRow_(workoutId, name, n, p) {
     if (every) parseTime(every);
   } catch (e) { return { error: where + 'rest and start every are times like 2:00.' }; }
   var zone = String(p.zone || '').trim();
-  if (WORKOUT_ZONES.indexOf(zone) < 0) return { error: where + 'zone must be Aerobic, Threshold or Anaerobic.' };
+  if (WORKOUT_ZONES.indexOf(zone) < 0) return { error: where + 'zone must be Aerobic, 2k Threshold, 20\' Threshold or Anaerobic.' };
   var low = p.lowPct === undefined || p.lowPct === '' || p.lowPct === null ? '' : Number(p.lowPct);
   var high = p.highPct === undefined || p.highPct === '' || p.highPct === null ? '' : Number(p.highPct);
   if ((low !== '' && !(low > 0 && low <= 200)) || (high !== '' && !(high > 0 && high <= 200))) return { error: where + 'target % must be a number from 1 to 200.' };

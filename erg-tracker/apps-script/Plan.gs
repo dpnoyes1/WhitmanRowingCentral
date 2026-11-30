@@ -7,7 +7,7 @@
  */
 
 var PLAN_BASES = { '2k': '2000m', "20'": '20min' };
-var PLAN_RANGE_ZONES = ['Aerobic'];   // steady state shows a range; Threshold/Anaerobic a single number
+var PLAN_RANGE_ZONES = ['Aerobic'];   // steady state shows a range; the Threshold zones and Anaerobic a single number
 
 /** Concept2 pace/watts: watts = 2.80 / (sec per meter)^3. */
 function wattsFromSplit(split500) {
@@ -133,7 +133,8 @@ function workoutPieces(workoutRows, workoutId) {
         restUndefined: /^undef/i.test(String(r.Rest || '').trim()) || !!String(r['Start every'] || '').trim(),
         startEveryS: parseTime(r['Start every']) || null,
         activity: String(r.Activity || 'Erg (RowErg)').trim(),
-        zone: String(r.Zone || '').trim(),
+        // An old plain "Threshold" row becomes 2k or 20' Threshold by its Base (David, 2026-11-30).
+        zone: normalizeZone_(r.Zone, String(r.Base || '').trim() === "20'"),
         base: String(r.Base || '').trim(),
         lowPct: r['Target low %'] === '' || r['Target low %'] === undefined ? null : Number(r['Target low %']),
         highPct: r['Target high %'] === '' || r['Target high %'] === undefined ? null : Number(r['Target high %']),
@@ -190,13 +191,15 @@ function pieceTargetPct(p, settings) {
   // Sprint work (the builder's Sprint category = Anaerobic zone) never gets a target (David, 2026-11-16).
   if (p.zone === 'Anaerobic') return null;
   // Aerobic zones work like cycling power zones off FTP: % of her 20' watts first, the 2k only when she has no 20' (David, 2026-11-16).
-  var base = p.base || (p.zone === 'Aerobic' ? "20'" : (settings['target.default_base'] || '2k'));
+  // A Threshold zone names its own test, so the zone sets the base whatever the Base column says.
+  var zone = normalizeZone_(p.zone, p.base === "20'");
+  var base = ZONE_BASE[zone] || p.base || (zone === 'Aerobic' ? "20'" : (settings['target.default_base'] || '2k'));
   if (!PLAN_BASES[base]) return null;
   var low = p.lowPct;
   var high = p.highPct;
   if (low === null && high === null) {
-    if (!p.zone) return null;
-    var def = settings['target.' + p.zone + '.' + PLAN_BASES[base]];
+    if (!zone) return null;
+    var def = settings['target.' + zone + '.' + PLAN_BASES[base]];
     if (!def) return null;
     var parts = String(def).split('-').map(Number);
     low = parts[0];
@@ -240,6 +243,8 @@ function pieceTargetFromBases(p, baseWatts, settings) {
   var pct = pieceTargetPct(p, settings);
   if (!pct) return null;
   if (baseWatts[pct.base]) return pieceTarget(p, baseWatts[pct.base], settings);
+  // 2k Threshold and 20' Threshold are tied to their own test: no stand-in from the other one (David, 2026-11-30).
+  if (ZONE_BASE[normalizeZone_(p.zone, p.base === "20'")]) return null;
   var other = pct.base === '2k' ? "20'" : '2k';
   if (!baseWatts[other]) return null;
   return pieceTarget(Object.assign({}, p, { base: other }), baseWatts[other], settings);

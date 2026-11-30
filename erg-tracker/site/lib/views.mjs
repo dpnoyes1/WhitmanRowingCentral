@@ -4,7 +4,7 @@
 
 import {
   addDays, weekStart, schoolYearStart, rawMinutes, weightedMinutes, bucket, practiceRecord,
-  practiceStreak, openMakeups, pacingFor, teamRank, gmsSummary, weekMinutes, oyoStatus, oyoWeekStreak, zoneMinutes, daysBetween, personalBests,
+  practiceStreak, openMakeups, pacingFor, teamRank, gmsSummary, weekMinutes, oyoStatus, oyoWeekStreak, zoneMinutes, normZone, daysBetween, personalBests,
   resultValue, better, boardGroup, schoolYearLabel, TESTS, loadTrend, steadySplits, splitTrend, projected2k, monthConsistency, LOAD_JUMP_PCT, oyoGoals, isBreakWeek, meterTotal,
   balanceGap, balanceRatio, balanceMiddle, balanceLean, balanceTags, balanceTrend, balanceSentence, balanceTeamChange, balanceQuantile, BALANCE_MIN_TEAM, ruleSplits, wattsFromSplit, BALANCE_WINDOW_DAYS, BALANCE_HALF_LIFE_DAYS, BALANCE_WEAK_WEIGHT, BALANCE_TESTS
 } from './stats.mjs';
@@ -100,7 +100,7 @@ function roundZones(z) {
 
 function sessionRow(e, settings) {
   return {
-    id: e.id, date: e.date, type: e.type, status: e.status, activity: e.activity, mainSet: e.mainSet, zone: e.zone,
+    id: e.id, date: e.date, type: e.type, status: e.status, activity: e.activity, mainSet: e.mainSet, zone: normZone(e.zone, e.mainSet),
     makeupFor: e.makeupFor || '', minutes: round(rawMinutes(e)), weighted: round(weightedMinutes(e, settings)),
     meters: meterTotal(e) ? round(meterTotal(e)) : null, rpe: e.rpe, test: !!e.benchmarkId,
     // Drag factor shows only on workouts imported from Logbook (David, 2026-11-12).

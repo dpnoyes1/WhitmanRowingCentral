@@ -132,12 +132,30 @@ var BENCHMARK_TESTS = {
   '100m': { score: 'time', meters: 100, zone: 'Anaerobic' },
   '500m': { score: 'time', meters: 500, zone: 'Anaerobic' },
   '2000m': { score: 'time', meters: 2000, zone: 'Anaerobic' },
-  "20' (20 min)": { score: 'meters', key: '20min', seconds: 1200, zone: 'Threshold' },
+  "20' (20 min)": { score: 'meters', key: '20min', seconds: 1200, zone: "20' Threshold" },
   "1' (1 min)": { score: 'meters', key: '1min', seconds: 60, zone: 'Anaerobic' },
   '30r20': { score: 'meters', seconds: 1800, zone: 'Aerobic' }
 };
 
-var ZONES = ['Aerobic', 'Threshold', 'Anaerobic'];
+// Threshold is two zones (David, 2026-11-30): each is tied to its own base test, so the zone name sets the target base.
+var ZONES = ['Aerobic', '2k Threshold', "20' Threshold", 'Anaerobic'];
+var ZONE_BASE = { '2k Threshold': '2k', "20' Threshold": "20'" };
+
+/**
+ * Maps the old single "Threshold" tag to one of the two new zones; any other zone is returned as typed.
+ * is20 says the old row was a 20' piece (a 20' base on a plan piece, a 20' test or 20:00 main set on an entry);
+ * anything else (2k base, blank base) becomes 2k Threshold. Pure; run at read time so no Sheet cell has to change.
+ */
+function normalizeZone_(zone, is20) {
+  zone = String(zone === undefined || zone === null ? '' : zone).trim();
+  if (zone !== 'Threshold') return zone;
+  return is20 ? "20' Threshold" : '2k Threshold';
+}
+
+/** True when an entry's Main set text names a 20-minute piece ("20min test", "20' test", "20:00"), not 2000m. Pure. */
+function mainSetIs20_(mainSet) {
+  return /(^|[^\d:.])20\s*(min|'|:00)/i.test(String(mainSet || ''));
+}
 var MAX_INTERVALS = 10;
 
 /** [key, default value, note]. Values are stored as text; read with getSettings(). */
@@ -190,10 +208,10 @@ var SETTINGS_DEFAULTS = [
   ['season.winter_end', '', 'YYYY-MM-DD'],
   ['target.default_base', '2k', "Base when a non-Aerobic workout piece leaves Base blank: 2k or 20'. Aerobic pieces use the 20' first, then the 2k"],
   ['target.Aerobic.2000m', '60-70', 'PLACEHOLDER: % of season-best 2k watts. A range shows a range'],
-  ['target.Threshold.2000m', '80', 'PLACEHOLDER: one number shows a single target'],
+  ['target.2k Threshold.2000m', '75-80', '% of season-best 2k watts (David, 2026-11-23). A range shows a range; one number a single target'],
   ['target.Anaerobic.2000m', '95', 'PLACEHOLDER'],
   ['target.Aerobic.20min', '70-80', "% of season-best 20' watts (David, 2026-11-16)"],
-  ['target.Threshold.20min', '95', 'PLACEHOLDER'],
+  ["target.20' Threshold.20min", '95-100', "% of season-best 20' watts (David, 2026-11-23)"],
   ['target.Anaerobic.20min', '110', 'PLACEHOLDER'],
   ['target.single_tolerance_pct', '2', 'Plan check: a single target is hit within +/- this %'],
   ['form.id', '', 'Written by setup()'],
