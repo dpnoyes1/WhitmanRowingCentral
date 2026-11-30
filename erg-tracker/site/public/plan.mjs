@@ -258,7 +258,7 @@ export function openPlan(v, ctx) {
   const libraryHtml = () => {
     const items = data.library.filter((w) => w.saved !== false);
     if (!items.length) return '';
-    return `<div class="card" id="plib"><div class="eyebrow">Saved workouts</div>
+    return `<div class="card" id="plib"><div class="eyebrow">Saved Workouts</div>
       <ul class="plib">${items.map((w) => `<li><span class="pmain"><b>${esc(w.name)}</b>${w.summary ? `<span class="sub"> ${esc(w.summary)}</span>` : ''}</span><button type="button" class="btn ghost sm danger" data-unsave="${esc(w.id)}"${busy ? ' disabled' : ''} aria-label="Remove ${esc(w.name)} from saved workouts">Remove</button></li>`).join('')}</ul></div>`;
   };
   const editorHtml = () => {
@@ -268,7 +268,7 @@ export function openPlan(v, ctx) {
     const saved = picks.length ? `<div class="f">Start from a saved workout<div class="nlrow"><select class="in" data-k="pick" aria-label="Saved workout">${picks.map((w) => `<option value="${esc(w.id)}"${w.id === B.pick ? ' selected' : ''}>${esc(w.name)}${w.summary ? ' · ' + esc(w.summary) : ''}</option>`).join('')}</select><button type="button" class="btn ghost sm" data-usepick="1">Use it</button></div></div>` : '';
     const using = B.useId ? lib(B.useId) : null;
     const builder = B.useId
-      ? `<div class="card"><div class="eyebrow">Using saved workout</div><div class="big num">${esc(using ? using.name : B.useId)}</div><p class="note">${esc(using ? using.summary : '')} Used exactly as saved.</p><button type="button" class="btn ghost sm" data-ownbuild="1">Build my own instead</button></div>`
+      ? `<div class="card"><div class="eyebrow">Using Saved Workout</div><div class="big num">${esc(using ? using.name : B.useId)}</div><p class="note">${esc(using ? using.summary : '')} Used exactly as saved.</p><button type="button" class="btn ghost sm" data-ownbuild="1">Build my own instead</button></div>`
       : `<div class="f nlf"><div class="nlrow">${input('nl', B.nl, { aria: 'Describe the workout', ph: '2 × 30:00 with 1:30 rest, aerobic' })}<button type="button" class="btn sm" data-fill="1">Fill builder</button></div>
         <span id="nlmsg" class="sub${nlMsg && nlMsg.err ? ' warn-text' : ''}">${nlMsg ? esc(nlMsg.t) : 'e.g. “4 × 2000 m, 4:00 rest, threshold”'}</span></div>
       <div class="fgrid">${fld('Name', 'name', B.name, { ph: 'Monday aerobic' })}<label class="f">Category<select class="in" data-k="cat">${opt(CATS, B.cat)}</select></label></div>
@@ -291,7 +291,7 @@ export function openPlan(v, ctx) {
           : `<button type="button" class="btn ghost danger-o" data-del="1"${dis}>Delete workout</button>`}
           <button type="button" class="btn ghost" data-cancel="1"${dis}>Cancel</button><button type="button" class="btn${busy && busyKind === 'update' ? ' busy' : ''}" data-update="1"${dis}><span class="spinner" aria-hidden="true"></span><span class="label">${label('update', 'Save changes', 'Saving…')}</span></button></div>`
       : `<div class="actions"><button type="button" class="btn ghost" data-cancel="1"${dis}>Cancel</button><button class="btn ghost${busy && busyKind === 'draft' ? ' busy' : ''}" type="button" data-save="draft"${dis}><span class="spinner" aria-hidden="true"></span><span class="label">${label('draft', 'Save draft' + on, 'Saving…')}</span></button><button class="btn${busy && busyKind === 'publish' ? ' busy' : ''}" type="button" data-save="publish"${dis}><span class="spinner" aria-hidden="true"></span><span class="label">${label('publish', 'Save and publish' + on, 'Publishing…')}</span></button></div>`;
-    return `<section class="card peditor pstack" id="peditor"><div class="eyebrow">${editing ? 'Editing' : 'Adding to'} · ${esc(dayLong(day))}</div><h2>${editing ? 'Edit workout' : 'Add workout'}</h2>
+    return `<section class="card peditor pstack" id="peditor"><div class="eyebrow">${editing ? 'Editing' : 'Adding to'} · ${esc(dayLong(day))}</div><h2>${editing ? 'Edit Workout' : 'Add Workout'}</h2>
       ${saved}${builder}
       <div class="fgrid"><label class="f">Squad<select class="in" data-k="squad">${opt(['All', 'Varsity', 'Novice'], B.squad)}</select></label><label class="f">Session<select class="in" data-k="session">${opt(['Practice', 'OYO'], B.session)}</select></label></div>
       ${fld('Notes for the day (everyone sees)', 'notes', B.notes, { ph: 'e.g. Meet at the boathouse at 3:00' })}
@@ -339,7 +339,7 @@ export function openPlan(v, ctx) {
   };
 
   const draw = () => {
-    app.innerHTML = `<div class="head"><div><div class="eyebrow">Coach · Plans</div><h1>Plan workouts</h1></div>
+    app.innerHTML = `<div class="head"><div><div class="eyebrow">Coach · Plans</div><h1>Plan Workouts</h1></div>
         <div class="wkbar"><div class="wkhead"><button class="btn ghost sm" type="button" data-wk="-1" aria-label="Previous week">‹</button><div class="eyebrow">${esc(weekLabel())}</div><button class="btn ghost sm" type="button" data-wk="1" aria-label="Next week">›</button></div>${bulk ? '' : bulkHtml()}</div></div>
       <div id="pnotice">${busy && busyKind === 'move' ? '<p class="notice" role="status">Saving the new order…</p>' : ''}${msg ? `<p class="notice" role="status">${esc(msg)}</p>` : ''}${err ? `<p class="notice warn" role="alert">${esc(err)}</p>` : ''}</div>
       ${bulk ? bulkHtml() : ''}
