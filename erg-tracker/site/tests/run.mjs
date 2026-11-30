@@ -1753,7 +1753,7 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const sv = w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo;
   assert.deepStrictEqual(sv.pieces, [{ timeS: 1200, meters: 5000, rate: 22, restS: 0 }]);
   assert.ok(/Check this one/.test(sv.note));
-  assert.ok(/a coach will check it/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
+  assert.ok(!/a coach will check it/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
 
   // the date on the screen is what gets logged; one over 2 weeks away is asked about (buttons or a typed date)
   const dated = (date) => ({ ...single, date });
@@ -1801,6 +1801,10 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   assert.strictEqual(out.status, 'merged');
   assert.ok(/Logbook already has this workout.*photo is kept with it/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
   w = world({ sheet: { save: { status: 'ok', athlete: 'Olivia Fake', photo: 'failed' } } });
+  await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
+  await handlePhotoButton(press('photo_norpe', w.dms()[0].blocks[1].elements[0].value), env, w.deps);
+  assert.ok(!/photo copy could not be kept/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text), 'warnings are off unless the Sheet says so (David, 2026-11-30)');
+  w = world({ sheet: { save: { status: 'ok', athlete: 'Olivia Fake', photo: 'failed', athleteWarnings: true } } });
   await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   await handlePhotoButton(press('photo_norpe', w.dms()[0].blocks[1].elements[0].value), env, w.deps);
   assert.ok(/photo copy could not be kept/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
