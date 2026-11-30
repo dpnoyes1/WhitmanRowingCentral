@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import * as S from '../lib/stats.mjs';
 import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView } from '../lib/views.mjs';
 import * as A from '../lib/auth.mjs';
-import { getFeed, clearFeedCache, refreshFeed } from '../lib/feed.mjs';
+import { getFeed, clearFeedCache, refreshFeed, refreshAfterWrite, refreshIfDue } from '../lib/feed.mjs';
 import { handle } from '../functions/api.mjs';
 import login, { handleLogin } from '../functions/login.mjs';
 import { handleSettings } from '../functions/settings.mjs';
@@ -597,7 +597,35 @@ test('auth: tokens, cookies, password', () => {
   assert.ok(/HttpOnly; Secure; SameSite=Lax/.test(A.sessionCookie(tok)));
 });
 
-test('feed: posts the key, caches 5 minutes, serves stale on error', async () => {
+test('feed: a save refreshes the copy at once, a burst shares one run, the minute check catches the rest', async () => {
+  clearFeedCache();
+  const env = (k) => ({ FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key' })[k];
+  let calls = 0, saved = null, dirty = 0;
+  const fetchImpl = async () => { calls++; return new Response(JSON.stringify(feed)); };
+  const shared = { get: async () => saved, set: async (e) => { saved = e; }, getDirty: async () => dirty, setDirty: async (t) => { dirty = t; } };
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl, now: 100000, shared }), 'refreshed');
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl, now: 103000, shared }), 'later', 'second save 3s later shares the run');
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(await refreshIfDue(env, { fetchImpl, now: 104000, shared }) !== null, true, 'dirty after the copy: the check refreshes');
+  assert.strictEqual(calls, 2);
+  assert.strictEqual(await refreshIfDue(env, { fetchImpl, now: 105000, shared }), null, 'nothing new, copy under 5 minutes: no Sheet call');
+  assert.strictEqual(calls, 2);
+  assert.notStrictEqual(await refreshIfDue(env, { fetchImpl, now: 105000 + 6 * 60000, shared }), null, 'idle 6 minutes: refresh anyway');
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl: async () => { throw new Error('down'); }, now: 9e9, shared }), 'failed', 'never throws');
+  assert.strictEqual(await refreshAfterWrite(env, { fetchImpl, shared: null }), 'off');
+  clearFeedCache();
+});
+
+test('refresh-now: coaches only', async () => {
+  const { handleRefreshNow } = await import('../functions/refresh-now.mjs');
+  const env2 = (k) => ({ FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key', SESSION_SECRET: 's' })[k];
+  const r = await handleRefreshNow(new Request('https://x/api/refresh-now', { method: 'POST' }), env2, { feedFetch: async () => new Response(JSON.stringify(feed)), feedShared: null });
+  assert.ok([401, 403].includes(r.status));
+  assert.strictEqual((await handleRefreshNow(new Request('https://x/api/refresh-now'), env2)).status, 404);
+});
+
+test('feed: posts the key, caches 10 seconds, serves stale on error', async () => {
   clearFeedCache();
   const env = (k) => ({ FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key' })[k];
   let calls = 0, fail = false;
@@ -609,7 +637,7 @@ test('feed: posts the key, caches 5 minutes, serves stale on error', async () =>
     return new Response(JSON.stringify(feed));
   };
   await getFeed(env, { fetchImpl, now: 0 });
-  await getFeed(env, { fetchImpl, now: 30000 });
+  await getFeed(env, { fetchImpl, now: 5000 });
   assert.strictEqual(calls, 1);
   fail = true;
   const r = await getFeed(env, { fetchImpl, now: 6 * 60000 });

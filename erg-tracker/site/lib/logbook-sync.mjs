@@ -4,6 +4,7 @@
 // POST it to the Apps Script write action (apps-script/Logbook.gs), which saves
 // a pending Entries row for her to confirm. Webhook payloads are never trusted
 // for data (retries and signatures are undocumented): they only say "look".
+import { FEED_WRITE_ACTIONS, refreshAfterWrite } from './feed.mjs';
 import { LOGBOOK, accessTokenFor, athleteForLogbookUser } from './concept2.mjs';
 import { notifyLogbook } from './slacklogbook.mjs';
 
@@ -82,6 +83,7 @@ export async function callSheet(env, fetchImpl, payload) {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.error || body.status === 'error') throw new Error('Sheet said: ' + (body.error || body.status || res.status));
+  if (FEED_WRITE_ACTIONS.has(payload.action)) await refreshAfterWrite(env);
   return body;
 }
 

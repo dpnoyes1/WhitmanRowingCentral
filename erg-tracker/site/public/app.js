@@ -206,9 +206,24 @@ function staleNote(meta) {
 
 function footer(meta) {
   if (!meta) return '';
-  return `<p class="foot">Updated ${new Date(meta.generatedAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
+  return `<p class="foot">Updated ${new Date(meta.generatedAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${isCoach() ? ' · <button type="button" class="linkish small" id="refresh-now">Refresh now</button><span class="muted small" id="refresh-msg" role="status"></span>' : ''}
 </p>`;
 }
+
+// Coaches: pull the Sheet's latest right now (a few seconds), then redraw the page.
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest && ev.target.closest('#refresh-now');
+  if (!b || b.disabled) return;
+  const msg = document.getElementById('refresh-msg');
+  b.disabled = true; if (msg) msg.textContent = ' Checking the Sheet…';
+  try {
+    const r = await fetch('/api/refresh-now', { method: 'POST', credentials: 'same-origin' });
+    if (!r.ok) throw new Error('no');
+    await route();
+  } catch {
+    b.disabled = false; if (msg) msg.textContent = ' The Sheet did not answer. Try again in a minute.';
+  }
+});
 
 // Click the name card for the menu: Log out, and for coaches Change password.
 const userMenu = document.getElementById('user-menu'), userBtn = document.getElementById('usercard-btn');
