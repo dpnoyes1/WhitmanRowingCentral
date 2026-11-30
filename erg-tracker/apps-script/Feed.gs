@@ -256,7 +256,9 @@ function siteFeed(inputs, asOf) {
   var practices = inputs.practices.filter(function (p) { return isDate_(p.Date); }).map(function (p) {
     return {
       date: feedDay_(p.Date), squad: String(p.Squad || '').trim(), shift: String(p.Shift || '').trim(),
-      canceled: /cancel/i.test(String(p.Status))
+      canceled: /cancel/i.test(String(p.Status)),
+      // Squads with no published workout that day: not an absence for them (David, 2026-11-30).
+      noWorkout: noWorkoutSquads_(feedDay_(p.Date), inputs.schedule, dayKey_)
     };
   });
 
