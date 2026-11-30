@@ -1767,7 +1767,7 @@ async function showMinutes() {
     const sum = rows.reduce((n, r) => n + val(r), 0);
     const avg = rows.length ? sum / rows.length : 0;
     const prac = rows.reduce((n, r) => n + r[which].practice, 0), oyo = rows.reduce((n, r) => n + r[which].oyo, 0);
-    app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">${which === 'season' ? `Since ${fmtDate(v.seasonStart, { month: 'short', day: 'numeric' })}` : `Week of ${fmtDate(v.weekStart, { month: 'short', day: 'numeric' })}`} · practice + make-ups + OYO</div><h1>Total minutes</h1></div></div>
+    app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><div class="eyebrow">${which === 'season' ? `Since ${fmtDate(v.seasonStart, { month: 'short', day: 'numeric' })}` : `Week of ${fmtDate(v.weekStart, { month: 'short', day: 'numeric' })}`} · practice + make-ups + OYO</div><h1>Total Minutes</h1></div></div>
       <div class="toggles"><div class="seg" role="group" aria-label="Period"><button data-p="season" aria-pressed="${which === 'season'}">Season</button><button data-p="week" aria-pressed="${which === 'week'}">This week</button></div>
       <div class="seg" role="group" aria-label="Minutes"><button data-k="weighted" aria-pressed="${kind === 'weighted'}">Weighted</button><button data-k="raw" aria-pressed="${kind === 'raw'}">Raw</button></div></div>
       <div class="tiles">${tile('Team average', fmtMin(avg), kind === 'weighted' ? 'weighted minutes' : 'raw minutes')}${tile('Team total', fmtMin(sum))}${kind === 'weighted' ? tile('Practice', fmtMin(prac), 'team, weighted') + tile('OYO', fmtMin(oyo), 'team, weighted') : ''}</div>
