@@ -1358,14 +1358,8 @@ test('slack /api/slack: slash command opens the modal, submissions are checked a
   let w = world();
   let res = await handleSlack(signed('command=%2Flog&trigger_id=T1&user_id=U1'), env, w.deps);
   assert.strictEqual(res.status, 200);
-  assert.strictEqual(w.calls[0].url, 'https://slack.com/api/views.open');
-  assert.strictEqual(JSON.parse(w.calls[0].body).trigger_id, 'T1');
-  assert.strictEqual(JSON.parse(w.calls[0].body).view.callback_id, 'log_modal');
-  assert.strictEqual(w.calls[0].headers.authorization, 'Bearer xoxb-FAKE');
-
-  w = world({ openFails: true });
-  res = await handleSlack(signed('command=%2Flog&trigger_id=T1'), env, w.deps);
-  assert.ok(/Could not open the log form \(expired_trigger_id\)/.test((await res.json()).text));
+  assert.strictEqual(w.calls.length, 0, 'the retired command opens no modal');
+  assert.ok(/Concept2 Logbook/.test((await res.json()).text) && !/\/log/.test(JSON.stringify(await handleSlack(signed('command=%2Flog&trigger_id=T1'), env, world().deps).then((r) => r.json()))));
 
   w = world();
   res = await handleSlack(signed(submit(goodValues)), env, w.deps);

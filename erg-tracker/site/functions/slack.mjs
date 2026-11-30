@@ -59,12 +59,8 @@ export async function handleSlack(req, envFn, deps = {}) {
   const form = new URLSearchParams(raw);
 
   if (form.get('command')) {   // the /log slash command
-    const err = await openModal(envFn, fetchImpl, form.get('trigger_id'), logModal(deps.today));
-    if (err) {
-      console.log('slack: views.open failed', err);
-      return json({ response_type: 'ephemeral', text: 'Could not open the log form (' + err + '). Try /log again, or use the Form.' });
-    }
-    return empty();
+    // Retired (David, 2026-11-30): erg work comes from Concept2 Logbook or a photo to ErgBot. The command opens nothing.
+    return json({ response_type: 'ephemeral', text: 'Erg work logs itself from your Concept2 Logbook. You can also send a photo of the erg screen to ErgBot.' });
   }
 
   let payload;

@@ -69,7 +69,7 @@ export async function handleSlackAction(req, envFn, deps = {}) {
         return out;
       } catch (err) {   // never go silent: she is told, and the log says why (2026-11-07, a photo got no reply)
         console.log('slack: message crashed', err && err.stack ? err.stack : String(err));
-        if (payload.event.user) await dmUser(envFn, deps.fetchImpl || fetch, payload.event.user, ':warning: Something went wrong reading that. Please send it again in a minute, or use /log.').catch(() => false);
+        if (payload.event.user) await dmUser(envFn, deps.fetchImpl || fetch, payload.event.user, ':warning: Something went wrong reading that. Please send it again in a minute, or ask your coach.').catch(() => false);
         return { status: 'crashed' };
       }
     }

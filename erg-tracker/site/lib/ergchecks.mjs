@@ -139,7 +139,7 @@ export function dropSubtotal(read) {
 
 const issue = (code, level, athlete, coach, coaches = true) => ({ code, level, coaches, athlete, coach });
 
-const resend = 'Please send a clearer photo, or type it in with /log.';
+const resend = 'Please send a clearer photo, or ask your coach.';
 
 /**
  * Run every check. ctx: { today: 'YYYY-MM-DD', priorTotals: [{ timeS, meters }] }.
