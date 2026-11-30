@@ -22,10 +22,11 @@ export async function handleCallback(req, envFn, deps = {}) {
   try {
     const tokens = await C2.exchangeCode(envFn, fetchImpl, code, C2.redirectUri(envFn, req));
     const user = await C2.fetchLogbookUser(fetchImpl, tokens.access);
-    await C2.saveConnection(envFn, store, who.id, tokens, user);
+    const gone = async (id) => !(await athleteStillActive(envFn, { kind: 'athlete', id }, deps));
+    await C2.saveConnection(envFn, store, who.id, tokens, user, gone);
     return back('connected');
   } catch (err) {
-    if (err instanceof C2.AccountTaken) return back('taken');
+    if (err instanceof C2.AccountTaken) { console.error('logbook connect refused: account already linked to another active athlete'); return back('taken'); }
     console.error('logbook connect failed:', err.message);
     return back('error');
   }

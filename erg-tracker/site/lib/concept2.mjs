@@ -134,9 +134,14 @@ const userKey = (logbookId) => 'user/' + logbookId;
 const connKey = (athleteId) => 'conn/' + athleteId;
 
 /** Links a Logbook account to an athlete. One account per athlete and one athlete per account. */
-export async function saveConnection(env, store, athleteId, tokens, user) {
+export async function saveConnection(env, store, athleteId, tokens, user, ownerGone = null) {
   const owner = await store.get(userKey(user.id));
-  if (owner && owner !== athleteId) throw new AccountTaken('Logbook account already linked to another athlete');
+  if (owner && owner !== athleteId) {
+    // A link left on an athlete who is no longer an active rower (a removed test athlete, someone who left) is released,
+    // so the account can be used again (2026-11-30: a test link to a removed dummy blocked Olivia Grant's connect).
+    if (ownerGone && (await ownerGone(owner))) await disconnect(env, store, owner);
+    else throw new AccountTaken('Logbook account already linked to another athlete');
+  }
   const old = unseal(env, await store.get(tokKey(athleteId)));
   if (old && old.logbookUserId && old.logbookUserId !== user.id) await store.delete(userKey(old.logbookUserId));
   await store.set(tokKey(athleteId), seal(env, { ...tokens, logbookUserId: user.id }));

@@ -2530,6 +2530,15 @@ test('concept2: callback stores sealed tokens, status, refresh and disconnect', 
   assert.strictEqual(self.status, 200);
   assert.strictEqual(store.m.size, 0, 'an athlete can only disconnect herself, whatever the query says');
 });
+test('concept2: a Logbook account left on a removed athlete is released for the next connect', async () => {
+  await seedActive();
+  const store = memStore(), log = [];
+  await C2.saveConnection(c2env, store, 'A950', { access: 'old', refresh: 'old', expiresAt: 1 }, { id: '777', username: 'fake-rower' });   // A950 is not on the Roster
+  const res = await handleCallback(new Request('https://x/.netlify/functions/concept2-callback?code=c&state=' + C2.makeState(c2env, 'A901'), { headers: { cookie: c2cookie('A901') } }), c2env, { store, fetch: fakeLogbook(log) });
+  assert.strictEqual(res.headers.get('location'), '/?logbook=connected#/me');
+  assert.strictEqual(await C2.athleteForLogbookUser(store, '777'), 'A901');
+  assert.strictEqual(await C2.isConnected(store, 'A950'), false);
+});
 // ---- Logbook sync: normalize, webhook, poll (fake Logbook and fake Sheet) ----
 const lbApi = (over = {}) => ({
   id: 122191976, user_id: 777, date: '2026-10-28 11:23:00', type: 'rower', workout_type: 'VariableInterval',
