@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { newPage, signInCoach, signInAthlete } from './lib.mjs';
 
 export const WIDTHS = [320, 360, 390, 768, 820, 1280];
-const ATHLETE_PAGES = ['#/team', '#/week', '#/boards', '#/oyo', '#/athletes', '#/me', '#/attendance', '#/logrun', '#/athlete/A902'];
-const COACH_PAGES = ['#/team', '#/week', '#/week/A901', '#/week/prev', '#/boards', '#/oyo', '#/athletes', '#/athlete/A901', '#/attendance', '#/stars', '#/insights',
+const ATHLETE_PAGES = ['#/team', '#/week', '#/boards', '#/oyo', '#/minutes', '#/athletes', '#/me', '#/attendance', '#/logrun', '#/athlete/A902'];
+const COACH_PAGES = ['#/team', '#/week', '#/week/A901', '#/week/prev', '#/boards', '#/oyo', '#/minutes', '#/athletes', '#/athlete/A901', '#/attendance', '#/stars', '#/insights',
   '#/lineups', '#/balance', '#/plan', '#/log', '#/weights', '#/settings'];
 const KNOWN_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'known-scroll.json');
 

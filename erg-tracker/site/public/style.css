@@ -1018,3 +1018,9 @@ th.wtd[data-tip] { text-decoration: underline dotted; text-underline-offset: 3px
 .fold-head .chev { flex: none; width: 10px; height: 10px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); margin: -4px 4px 0 0; opacity: .7; transition: transform .15s; }
 .fold.is-open > .fold-head .chev { transform: rotate(-135deg); margin-top: 4px; }
 .fold-body[hidden] { display: none; }
+
+/* Total minutes page (David, 2026-11-30) */
+.toggles { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.toggles .seg button { min-height: 40px; }
+.min-row .pill { min-width: 64px; text-align: center; }
+@media (max-width: 560px) { .toggles { display: grid; grid-template-columns: 1.25fr 1fr; } .toggles .seg { display: flex; } .toggles .seg button { flex: 1; white-space: nowrap; padding-left: 8px; padding-right: 8px; } }

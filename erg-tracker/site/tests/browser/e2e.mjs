@@ -255,6 +255,21 @@ flow('OYO page: an athlete sees their own row first, a coach sees plain ranking'
   await page.context().close();
 });
 
+flow('Total minutes page: own row first, toggles change the numbers', async ({ browser, server }) => {
+  let page = await newPage(browser, 390);
+  await signInAthlete(page, server.url, server.athlete, '#/minutes');
+  await page.waitForSelector('.min-row');
+  assert.equal(await page.$$eval('.min-row', (els) => els[0].classList.contains('me')), true, 'own row is not first');
+  const first = await page.$$eval('.min-row .pill', (els) => els.map((e) => e.textContent));
+  await page.click('[data-p="week"]');
+  const week = await page.$$eval('.min-row .pill', (els) => els.map((e) => e.textContent));
+  assert.notDeepEqual(first, week, 'This week did not change the minutes');
+  await page.click('[data-k="raw"]');
+  assert.equal(await page.$$eval('.min-row .sub', (els) => els.length), 0, 'Raw hides the practice/OYO split');
+  assert.equal(page.errors.length, 0, page.errors.join('; '));
+  await page.context().close();
+});
+
 flow('lineups: priority numbers rank or share the boats, nothing pins itself, an athlete cannot open the page', async ({ browser, server }) => {
   let page = await newPage(browser, 1280);
   await signInCoach(page, server.url, '#/lineups');
