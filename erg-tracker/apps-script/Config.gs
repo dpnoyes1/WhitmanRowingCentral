@@ -149,6 +149,7 @@ var SETTINGS_DEFAULTS = [
   ['makeup_window_days', '7', 'Make-ups must be within this many days'],
   ['site.test_password', '', 'MM/DD/YYYY. While set, every athlete signs in to the team site with this date instead of her birthday'],
   ['site.coaches', '', 'Coach sign-ins for the team site: "First Last MM/DD/YYYY", separated by ;. Coaches see everything, GMS % included'],
+  ['athlete.incomplete_msgs', 'off', "ErgBot tells an athlete their workout was not the plan in full (Logbook DM, photo save reply). off = silent (paused 2026-11-30); on = send. Coach alerts are not affected"],
   ['slack.coach_ids', '', 'Slack member IDs of the coaches who may press the plan-flag buttons, separated by commas (Slack profile > Copy member ID)'],
   ['site.url', 'https://whitmanrowingcentral.netlify.app', 'Team site address, checked every hour for alerts'],
   ['alerts.email', '', 'Where alerts go when no Slack webhook is set. Blank: the Sheet owner'],

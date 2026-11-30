@@ -453,6 +453,16 @@ function moveExtrasToOyo_(squads) {
 }
 
 /**
+ * Settings `athlete.incomplete_msgs` (David, 2026-11-30): 'on' lets ErgBot tell an athlete their workout was not the plan
+ * in full (Logbook DM, photo and /log save replies). Off when missing or anything else: athletes were told they were
+ * incomplete the moment a Logbook piece synced mid-workout (20 of 60 min, switching bike to rower). Coach alerts and
+ * the plan check itself are not affected. Pure.
+ */
+function athleteIncompleteMsgsOn_(settings) {
+  return /^(on|yes|y|true)$/i.test(String((settings || {})['athlete.incomplete_msgs'] || '').trim());
+}
+
+/**
  * Right after a Slack or site save (the caller holds the script lock): runs the plan check for that
  * athlete's recent entries, so a workout that isn't the plan is marked Modified and posted at once.
  * 'Missed' or 'Modified' when the saved entry was flagged (so the reply says the mark it got), else false.
