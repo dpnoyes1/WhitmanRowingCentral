@@ -164,7 +164,10 @@ function planJudgeWorkout_(g, w, inp, todayKey) {
   var steady = planned.every(function (p) { return (p.workType === 'Time' ? p.workS >= 300 : p.workM >= 1000); }) &&
     pooled.every(function (iv) { return Number(iv['Work s']) >= 300; });
   if (!c.matches && steady && planWorkFraction_(pooled, planned) >= PLAN_SHAPE_FRACTION) flag = '';
-  var unfinished = !!c.short || (c.logged < c.planned && /intervals logged/.test(c.reason));
+  // Also unfinished: more pieces than planned but less total work (Nov 30: a 60:00 plan done as 20:00 on one
+  // machine, then 10:00 on another, read "2 intervals logged, plan has 1" and was flagged mid-practice).
+  var lessWork = steady && planWorkFraction_(pooled, planned) < PLAN_SHAPE_FRACTION;
+  var unfinished = !!c.short || (c.logged < c.planned && /intervals logged/.test(c.reason)) || lessWork;
   if (flag && unfinished && g.day >= todayKey) flag = '';   // still today: the rest may come
   var missed = !!flag && !!c.notDone;
   openItems.forEach(function (x) {
