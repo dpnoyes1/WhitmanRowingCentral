@@ -583,7 +583,7 @@ async function showAthlete(id) {
   const oyoMax = Math.max(180, a.oyoElite * 1.5);
   const oyoText = { elite: 'Elite reached', required: 'Required met', short: `${fmtMin(Math.max(0, a.oyoRequired - w.oyoMin))} to Required` }[w.oyoStatus];
   const toElite = w.oyoStatus === 'elite' ? '' : ` · ${fmtMin(Math.max(0, a.oyoElite - w.oyoMin))} to Elite`;
-  const makeups = v.openMakeups.length ? `<div class="card"><h2>Make-ups open</h2>
+  const makeups = v.openMakeups.length ? `<div class="card" data-fold="makeups"><h2>Make-ups open</h2>
       ${v.openMakeups.map((m) => `<p><b>Missed ${fmtDay(m.date)}</b>: make it up by <b>${fmtDay(m.makeUpBy)}</b> <span class="pill warn">${daysLeft(m.makeUpBy, v.today)}</span></p>
         ${m.sessions.length ? m.sessions.map((s) => sessionBlock(s, true)).join('') : '<p class="muted small">No workout was published for this day.</p>'}`).join('')}
       <p class="muted small">Make-up: log it in Slack with /log and pick Make-up.</p></div>` : '';
@@ -592,6 +592,7 @@ async function showAthlete(id) {
   app.innerHTML = `${staleNote(v.meta)}
     <div class="head"><div><div class="eyebrow">${esc(a.squad)} · ${esc(a.grade)}${a.active ? '' : ' · inactive'}${v.coach && !v.own ? ' · coach view' : ''}</div><h1>${esc(v.fullName || a.name)}</h1>${s.completionPct === null ? '' : `<p class="muted">Completion ${s.completionPct}% this season</p>`}</div>
       ${v.own ? '<button class="linkish small" id="not-you">Not you? Sign out</button>' : ''}</div>
+    ${v.own || v.coach ? gmsCard(v.gms, v.coach, v.gmsSummary, v.bests, v.starKey) : starsLine(v.gms)}
     ${v.own || v.coach ? todayCard(v.todayPlan, v.own ? null : id) : ''}
     ${v.own || v.coach ? '<div id="logbook-card"></div>' : ''}
     <div class="card"><h2>OYO this week: ${fmtMin(w.oyoMin)} <span class="pill ${w.oyoStatus === 'short' ? '' : 'good'}">${oyoText}${toElite}</span>${a.breakWeek ? ' <span class="pill">Break week</span>' : ''}</h2>
@@ -609,10 +610,9 @@ async function showAthlete(id) {
       ${v.insights ? monthTile(v.insights.month, v.today) : ''}
     </div>
     ${makeups}${madeUp}
-    ${v.own || v.coach ? gmsCard(v.gms, v.coach, v.gmsSummary, v.bests, v.starKey) : starsLine(v.gms)}
-    <div class="card"><h2>Best results</h2>${bestsTable(v)}</div>
+    <div class="card" data-fold="best"><h2>Best results</h2>${bestsTable(v)}</div>
     ${v.own || v.coach ? pacingCard(v.pacing) : ''}
-    <div class="card"><h2>Weekly training (weighted minutes)</h2>${weeklyChart(v.weekly, 'Weekly training minutes', v.insights && v.insights.load)}
+    <div class="card" data-fold="weekly"><h2>Weekly training (weighted minutes)</h2>${weeklyChart(v.weekly, 'Weekly training minutes', v.insights && v.insights.load)}
       ${v.insights ? loadNote(v.insights, v.coach) : ''}</div>
     ${v.insights ? progressCard(v.insights, v.coach) : ''}
     <div class="two">
@@ -622,7 +622,7 @@ async function showAthlete(id) {
           data-tip="${esc(fmtDay(r.date) + ': ' + (r.how === 'Make-up' ? 'made up ' + fmtDate(r.makeupDate) : r.how === 'Full' ? 'Completed' : r.how))}">${r.how === 'Modified' ? '<b>' : ''}${new Date(r.date + 'T12:00:00').getDate()}${r.how === 'Modified' ? '</b>' : ''}</span>`).join('')}
       </div></div>
     </div>
-    <div class="card"><h2>Tests</h2>${testsTable(v.tests)}</div>
+    <div class="card" data-fold="tests"><h2>Tests</h2>${testsTable(v.tests)}</div>
     ${v.own || v.coach ? workoutsCard(v.workouts, v.yearStart) : `<div class="card"><h2>Recent sessions</h2>${sessionsTable(v.sessions)}</div>`}${footer(v.meta)}`;
   const notYou = document.getElementById('not-you');
   if (notYou) notYou.onclick = signOut;
@@ -635,6 +635,42 @@ async function showAthlete(id) {
   wireFooter();
   wireWorkouts(v.workouts, v.yearStart);
   wirePacing(v.pacing);
+  makeFoldable(app);
+}
+
+// ---- collapsible boxes on the athlete page (David, 2026-11-30) ----
+// Tap a box title to open or close it. The choice is remembered on this device.
+// To change which boxes start open, edit FOLD_OPEN_BY_DEFAULT. GMS and the other top cards never fold.
+const FOLD_OPEN_BY_DEFAULT = ['makeups'];
+const FOLD_TARGETS = '[data-fold], #pacing, #my-workouts';
+const foldKey = (el) => el.dataset.fold || el.id;
+
+function foldGet(key) {
+  try { const x = localStorage.getItem('fold:' + key); if (x === '1' || x === '0') return x === '1'; } catch { /* storage blocked */ }
+  return FOLD_OPEN_BY_DEFAULT.includes(key);
+}
+function foldSet(key, open) { try { localStorage.setItem('fold:' + key, open ? '1' : '0'); } catch { /* storage blocked */ } }
+
+function makeFoldable(root) {
+  root.querySelectorAll(FOLD_TARGETS).forEach((card) => {
+    const h = card.querySelector(':scope > h2');
+    if (!h || card.classList.contains('fold')) return;
+    const key = foldKey(card);
+    const body = document.createElement('div');
+    body.className = 'fold-body';
+    while (h.nextSibling) body.appendChild(h.nextSibling);
+    card.appendChild(body);
+    card.classList.add('fold');
+    h.classList.add('fold-head');
+    h.tabIndex = 0;
+    h.setAttribute('role', 'button');
+    h.insertAdjacentHTML('beforeend', '<span class="chev" aria-hidden="true"></span>');
+    const set = (open) => { body.hidden = !open; card.classList.toggle('is-open', open); h.setAttribute('aria-expanded', String(open)); };
+    set(foldGet(key));
+    const toggle = () => { const open = body.hidden; set(open); foldSet(key, open); };
+    h.onclick = toggle;
+    h.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
+  });
 }
 
 // ---- my workouts: filter by zone and school year, click in for splits -----
@@ -776,7 +812,7 @@ function progressCard(ins, coach) {
     : `<div><h3>${TEST_LABELS[test]}</h3><p class="muted">None this school year.</p></div>`;
   const p = ins.projected2k;
   const proj = p ? `<p><b>Estimated 2k: ${fmtTime(p.timeS)}</b> (${fmtTime(p.timeS / 4)})</p>` : '';
-  return `<div class="card"><h2>Progress</h2>
+  return `<div class="card" data-fold="progress"><h2>Progress</h2>
     <h3>Steady-state split (Aerobic on the erg)</h3>${trend}
     ${lineChart(ins.steady.map((w) => ({ weekStart: w.weekStart, value: w.splitS })), { caption: 'Steady-state split by week, faster is higher', fmt: fmtTime, invert: true, pad: 1, tipLabel: 'Average split' })}
     <h3>Tests this school year</h3>${proj}<div class="two">${table('2000m')}${table('20min')}</div></div>`;
