@@ -282,6 +282,38 @@ function noviceDoesVarsity_(planSquad, athleteSquad, hasNoviceRow) {
 }
 
 /**
+ * Pure (David, 2026-11-30): the squads ('Varsity', 'Novice') with no published
+ * Practice workout on a day. A day with no workout assigned is never an
+ * absence (Thanksgiving had Practices rows but no plan). A row for All / blank
+ * covers everyone; a Novice also does the Varsity workout when no Novice one
+ * is scheduled (same rule as the Week page). Unpublished rows are hidden from
+ * athletes, so they do not count as assigned. schedule = Schedule tab rows,
+ * day(date) -> 'YYYY-MM-DD'.
+ */
+function noWorkoutSquads_(date, schedule, day) {
+  var all = false, varsity = false, novice = false;
+  schedule.forEach(function (r) {
+    if (!(r.Date instanceof Date) || day(r.Date) !== date || !isActive_(r.Published)) return;
+    if (String(r['Workout ID'] || '').trim() === '' || /^oyo$/i.test(String(r.Session || '').trim())) return;
+    var sq = String(r.Squad || '').trim().toLowerCase();
+    if (sq === 'varsity') varsity = true;
+    else if (sq === 'novice') novice = true;
+    else all = true;
+  });
+  var out = [];
+  if (!(all || varsity)) out.push('Varsity');
+  if (!(all || novice || varsity)) out.push('Novice');
+  return out;
+}
+
+/** Pure: true when this practice (with a noWorkout list) has no workout for the athlete's squad. */
+function practiceNoWorkoutFor_(practice, athleteSquad) {
+  var list = practice.noWorkout || [];
+  var sq = String(athleteSquad || '').trim().toLowerCase();
+  return list.some(function (x) { return String(x).toLowerCase() === sq; });
+}
+
+/**
  * The week ahead: every scheduled session from weekStart for 7 days, with each
  * active rower's targets, plus coach flags for athletes missing a benchmark.
  * opts: { schedule, workouts, roster, benchmarks, settings, weekStart, publishedOnly }

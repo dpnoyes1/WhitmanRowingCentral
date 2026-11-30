@@ -140,6 +140,9 @@ export function practicesFor(athlete, practices) {
     (!/^(varsity|novice)$/i.test(p.squad) || p.squad.toLowerCase() === athlete.squad.toLowerCase()));
 }
 
+/** A practice day with no published workout for her squad is never an absence (David, 2026-11-30); it still shows if she logged it. */
+const hasNoWorkout = (p, athlete) => (p.noWorkout || []).some((x) => x.toLowerCase() === String(athlete.squad || '').toLowerCase());
+
 /**
  * One row per expected practice up to `today`: { date, done, how }.
  * Done = a Full or Modified practice that day, or a make-up logged for it.
@@ -157,6 +160,7 @@ export function practiceRecord(athlete, feed, today) {
   mine.forEach((e) => { if (e.type === 'Make-up' && e.makeupFor) madeUp.set(e.makeupFor, e.date); });
   const seen = new Set();
   return practicesFor(athlete, feed.practices)
+    .filter((p) => !(hasNoWorkout(p, athlete) && !attended.has(p.date) && !madeUp.has(p.date)))
     .filter((p) => p.date <= today && !seen.has(p.date) && seen.add(p.date))
     .sort((a, b) => (a.date < b.date ? -1 : 1))
     .map((p) => {

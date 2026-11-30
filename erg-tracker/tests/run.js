@@ -2193,4 +2193,21 @@ test("1' test: Config, Form answers, Logbook shape, site and /log detection", ()
   // no GMS, no stars
   assert.strictEqual(g.gmsPercent('1min', 330, 150), null);
 });
+test('no workout assigned = never an absence (David, 2026-11-30)', () => {
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const d = (y, m, dd) => new (vm.runInContext('Date', ctx))(y, m - 1, dd);
+  const day = (x) => (x instanceof (vm.runInContext('Date', ctx)) ? `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` : '');
+  const row = (dt, squad, pub, id = 'W1', session = 'Practice') => ({ Date: dt, Squad: squad, Session: session, 'Workout ID': id, Published: pub });
+  const sch = [row(d(2026, 11, 25), 'All', true), row(d(2026, 11, 30), 'Varsity', true), row(d(2026, 12, 1), 'All', false), row(d(2026, 12, 2), 'All', true, 'W2', 'OYO')];
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-11-25', sch, day)), []);              // All covers everyone
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-11-26', sch, day)), ['Varsity', 'Novice']);  // Thanksgiving: nothing assigned
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-11-30', sch, day)), []);              // novice does the Varsity workout
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-12-01', sch, day)), ['Varsity', 'Novice']);  // unpublished is hidden from athletes
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-12-02', sch, day)), ['Varsity', 'Novice']);  // an OYO row is not practice
+  assert.deepStrictEqual(plain(g.noWorkoutSquads_('2026-12-03', [row(d(2026, 12, 3), 'Novice', true)], day)), ['Varsity']);
+  // Make-ups never open for a day with no workout.
+  const pr = [{ date: '2026-11-26', squad: 'Girls', canceled: false, noWorkout: ['Varsity', 'Novice'] }, { date: '2026-11-25', squad: 'Girls', canceled: false, noWorkout: [] }];
+  assert.deepStrictEqual(plain(g.openMakeups_('Varsity', '2026-11-30', pr, [])), ['2026-11-25']);
+  assert.deepStrictEqual(plain(g.openMakeups_('Novice', '2026-11-30', [{ ...pr[0], noWorkout: ['Varsity'] }], [])), ['2026-11-26']);
+});
 console.log(`${passed} tests passed`);
