@@ -188,12 +188,14 @@ function pieceLabel(p) {
 function pieceTargetPct(p, settings) {
   if (p.activity !== 'Erg (RowErg)') return null;
   if (p.paceS) return null;   // the coach typed a goal pace: that is the target, no % of her test
-  // Sprint work (the builder's Sprint category = Anaerobic zone) never gets a target (David, 2026-11-16).
-  if (p.zone === 'Anaerobic') return null;
+  // A coach-typed "X% of Y" (Target % plus Base, David 2026-11-30) is each rower's own target off their own test, in any zone.
+  var custom = (p.lowPct !== null && p.lowPct !== undefined) || (p.highPct !== null && p.highPct !== undefined);
+  // Sprint work (the builder's Sprint category = Anaerobic zone) gets no default target (David, 2026-11-16).
+  if (p.zone === 'Anaerobic' && !custom) return null;
   // Aerobic zones work like cycling power zones off FTP: % of her 20' watts first, the 2k only when she has no 20' (David, 2026-11-16).
   // A Threshold zone names its own test, so the zone sets the base whatever the Base column says.
   var zone = normalizeZone_(p.zone, p.base === "20'");
-  var base = ZONE_BASE[zone] || p.base || (zone === 'Aerobic' ? "20'" : (settings['target.default_base'] || '2k'));
+  var base = (custom && p.base) || ZONE_BASE[zone] || p.base || (zone === 'Aerobic' ? "20'" : (settings['target.default_base'] || '2k'));
   if (!PLAN_BASES[base]) return null;
   var low = p.lowPct;
   var high = p.highPct;
@@ -243,6 +245,8 @@ function pieceTargetFromBases(p, baseWatts, settings) {
   var pct = pieceTargetPct(p, settings);
   if (!pct) return null;
   if (baseWatts[pct.base]) return pieceTarget(p, baseWatts[pct.base], settings);
+  // A typed "X% of Y" is only ever a % of that test: no stand-in, so a rower without it shows "No target yet" (David, 2026-11-30).
+  if (p.base && ((p.lowPct !== null && p.lowPct !== undefined) || (p.highPct !== null && p.highPct !== undefined))) return null;
   // 2k Threshold and 20' Threshold are tied to their own test: no stand-in from the other one (David, 2026-11-30).
   if (ZONE_BASE[normalizeZone_(p.zone, p.base === "20'")]) return null;
   var other = pct.base === '2k' ? "20'" : '2k';

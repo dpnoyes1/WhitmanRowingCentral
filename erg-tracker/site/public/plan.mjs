@@ -25,6 +25,15 @@ const toMeters = (B, v) => (B.act === RUN ? Math.round(+v * (B.unit === 'km' ? 1
 const distText = (B, v) => (B.act === RUN ? `${v} ${B.unit === 'km' ? 'km' : 'mi'}` : v + ' m');
 /** A custom pace target typed as m:ss or m:ss.d, between 1:00 and 25:00. */
 const paceOk = (s) => { const m = /^(\d{1,2}):([0-5]\d)(\.\d)?$/.exec(String(s).trim()); return !!m && +m[1] * 60 + +m[2] >= 60 && +m[1] * 60 + +m[2] <= 1500; };
+/** A custom target typed as a percent of the rower's own test: 95, 95.5 or a range like 95-100. Returns { low, high } or null. */
+const pctParse = (v) => {
+  const m = /^(\d{1,3}(?:\.\d)?)(?:\s*-\s*(\d{1,3}(?:\.\d)?))?$/.exec(String(v).trim());
+  if (!m) return null;
+  const low = +m[1], high = m[2] === undefined ? low : +m[2];
+  return low >= 1 && low <= 200 && high >= low && high <= 200 ? { low, high } : null;
+};
+const pctOk = (v) => pctParse(v) !== null;
+const PBASES = ['2k', "20'"];
 const paceUnit = (B) => (B.act === RUN ? (B.unit === 'km' ? 'per km' : 'per mile') : 'per 500m');
 
 /** Plain-language text -> builder fields. Exported for the tests. */
@@ -69,7 +78,11 @@ export function buildPieces(B) {
   const ok = (v) => (tim ? tsec(v) !== null : distNum(B, v) !== null);
   const wt = tim ? 'Time' : 'Distance';
   if (B.paceOn && !paceOk(B.pace)) return { err: `Type the pace target as minutes:seconds ${paceUnit(B)}, like ${run ? '8:00' : '1:45.0'}.` };
-  const piece = (work, rest, reps = 1) => ({ workType: wt, reps: String(reps), work: tim ? work.trim() : String(toMeters(B, clean(work))), rest: rest || '', startEvery: '', zone, base: '', lowPct: '', highPct: '', rate: '',
+  // Erg: a custom target is "X% of Y", each rower's own number off their own 2k or 20' (David, 2026-11-30). A run has no test, so it keeps a pace.
+  const pct = !run && B.pctOn ? pctParse(B.pct) : null;
+  if (!run && B.pctOn && !pct) return { err: "Type the percent of the test, like 95 (or a range like 95-100)." };
+  const tgt = pct ? { base: PBASES.includes(B.pbase) ? B.pbase : '2k', lowPct: String(pct.low), highPct: pct.high !== pct.low ? String(pct.high) : '' } : { base: '', lowPct: '', highPct: '' };
+  const piece = (work, rest, reps = 1) => ({ workType: wt, reps: String(reps), work: tim ? work.trim() : String(toMeters(B, clean(work))), rest: rest || '', startEvery: '', zone, ...tgt, rate: '',
     ...(run ? { activity: RUN, ...(tim ? {} : { unit: B.unit === 'km' ? 'km' : 'mi' }) } : {}), ...(B.paceOn ? { pace: B.pace.trim() } : {}) });
   if (B.type === 'single') {
     if (!ok(B.single)) return { err: bad };
@@ -101,7 +114,8 @@ export function previewOf(B) {
   if (b.err) return { err: b.err };
   const tim = B.by === 'time', fmtTot = (n) => (tim ? hms(n) : B.act === RUN ? Math.round(n * 100) / 100 + (B.unit === 'km' ? ' km' : ' mi') : n.toLocaleString('en-US') + ' m');
   const w = (x) => (tim ? tsec(x) : distNum(B, x));
-  const goal = B.paceOn ? ` · Goal pace ${B.pace.trim()} ${paceUnit(B).replace('per ', '/').replace('mile', 'mi').replace('500m', '500m')}` : '';
+  const tg = B.act !== RUN && B.pctOn && pctParse(B.pct) ? ` · Target ${B.pct.trim()}% of each rower's ${B.pbase || '2k'} watts` : '';
+  const goal = tg || B.paceOn ? tg + (B.paceOn ? ` · Goal pace ${B.pace.trim()} ${paceUnit(B).replace('per ', '/').replace('mile', 'mi').replace('500m', '500m')}` : '') : '';
   if (B.type === 'single') { const n = w(B.single); return { text: (B.act === RUN ? 'Run · ' : '') + (tim ? hms(n) : distText(B, n)), note: 'One continuous piece' + goal }; }
   if (B.type === 'intervals') {
     const n = +B.n, ww = w(B.work), r = tsec(B.rest);
@@ -126,13 +140,20 @@ export function fromPieces(pieces, name = '') {
   }
   const types = new Set(pieces.map((p) => p.workType));
   if (types.size !== 1 || !['Time', 'Distance'].includes(pieces[0].workType)) return null;
-  if (pieces.some((p) => p.startEvery || p.base || p.lowPct || p.highPct || p.rate || p.notes)) return null;
+  if (pieces.some((p) => p.startEvery || p.rate || p.notes)) return null;
+  // A custom "X% of Y" (Base plus Target %) loads back when every piece has the same one; a Base or % alone does not.
+  const tgts = new Set(pieces.map((p) => [p.base || '', p.lowPct || '', p.highPct || ''].join('|')));
+  if (tgts.size !== 1) return null;
+  const [tb, tl, th] = [...tgts][0].split('|');
+  const tgtOn = !!(tb || tl || th);
+  if (tgtOn && (!PBASES.includes(tb) || !tl || !pctOk(th ? tl + '-' + th : tl))) return null;
   const acts = new Set(pieces.map((p) => p.activity || ERG)), paces = new Set(pieces.map((p) => p.pace || ''));
   const units = new Set(pieces.map((p) => p.unit || ''));
   if (acts.size !== 1 || paces.size !== 1 || ![ERG, RUN].includes([...acts][0])) return null;
   const act = [...acts][0], pace = [...paces][0], unit = act === RUN ? ([...units][0] === 'km' ? 'km' : 'mi') : '';
   if (act === ERG && [...units][0]) return null;
   if (pace && !paceOk(pace)) return null;
+  if (tgtOn && act !== ERG) return null;
   const zones = new Set(pieces.map((p) => p.zone || ''));
   if (zones.size !== 1) return null;
   const by = pieces[0].workType === 'Time' ? 'time' : 'distance';
@@ -141,7 +162,7 @@ export function fromPieces(pieces, name = '') {
   if (!cat || pieces.some((p) => !ok(p.work || '') || (p.rest && tsec(p.rest) === null))) return null;
   // A run by distance is kept in meters; show it back in the unit the coach typed.
   const shown = (p) => (by === 'time' ? p.work : act === RUN ? String(Math.round(+clean(p.work) / (unit === 'km' ? 1000 : MILE) * 100) / 100) : clean(p.work));
-  const reps = (p) => +(p.reps || 1), o = { name, cat, by, act, unit: unit || 'mi', paceOn: !!pace, pace };
+  const reps = (p) => +(p.reps || 1), o = { name, cat, by, act, unit: unit || 'mi', paceOn: !!pace, pace, ...(tgtOn ? { pctOn: true, pct: th ? tl + '-' + th : tl, pbase: tb } : {}) };
   if (pieces.length === 1) {
     const p = pieces[0];
     if (reps(p) === 1 && !p.rest) return { ...o, type: 'single', single: shown(p) };
@@ -158,7 +179,7 @@ export function openPlan(v, ctx) {
   // From Friday on the week to plan is next week (David, 2026-11-12: a coach plans ahead).
   const startWeek = () => { const dow = (toDate(data.today).getUTCDay() + 6) % 7; return dow >= 4 ? addDays(mondayOf(data.today), 7) : mondayOf(data.today); };
   const B = {
-    open: false, edit: null, day: '', also: [], useId: '', keep: false, pick: '', act: ERG, unit: 'mi', paceOn: false, pace: '',
+    open: false, edit: null, day: '', also: [], useId: '', keep: false, pick: '', act: ERG, unit: 'mi', paceOn: false, pace: '', pctOn: false, pct: '', pbase: '2k',
     notes: '', name: '', cat: 'Aerobic', type: 'intervals', by: 'time', single: '30:00', openT: '60:00', n: '2', work: '30:00', rest: '1:30',
     rows: { distance: PRESET.distance(), time: PRESET.time() }, nl: '', squad: 'All', session: 'Practice', published: false,
     week: startWeek()
@@ -213,7 +234,7 @@ export function openPlan(v, ctx) {
     const p = previewOf(B);
     return p.err ? ['–', `<span class="warn-text">${esc(p.err)}</span>`]
       : B.type === 'open' ? [esc(p.text), esc(p.note) + '.']
-      : [esc(p.text), esc(p.note) + (B.paceOn ? '. Everyone sees this goal pace.' : B.act === RUN ? '.' : '. Athletes see this with their own pace window, worked out from a percentage of their 20\' watts.')];
+      : [esc(p.text), esc(p.note) + (B.pctOn && B.act !== RUN ? `. Each rower sees their own target, from their own ${esc(B.pbase)} test (“No target yet” if they have none).` : B.paceOn ? '. Everyone sees this goal pace.' : B.act === RUN ? '.' : '. Athletes see this with their own pace window, worked out from a percentage of their 20\' watts.')];
   };
 
   const dayShort = (d) => `${fmtDate(d, { weekday: 'short' })} ${toDate(d).getUTCDate()}`;
@@ -276,8 +297,10 @@ export function openPlan(v, ctx) {
       ${B.type !== 'open' && run() && B.by === 'distance' ? `<div class="f">Run distance in${seg([['mi', 'Miles'], ['km', 'Kilometers']], B.unit, 'data-unit')}</div>` : ''}
       ${seg([['single', 'Single'], ['intervals', 'Intervals'], ['variable', 'Variable'], ['open', 'Open']], B.type, 'data-type')}
       ${fields()}
-      ${B.type === 'open' ? '' : `<div class="f"><label class="chk"><input type="checkbox" data-paceon="1"${B.paceOn ? ' checked' : ''}> Custom pace target (everyone sees it)</label>
-        ${B.paceOn ? fld(`Pace target (min : sec ${paceUnit(B)})`, 'pace', B.pace, { big: 1, ok: paceOk(B.pace), ph: run() ? '8:00' : '1:45.0' }) : ''}</div>`}
+      ${B.type === 'open' ? '' : run() || B.paceOn ? `<div class="f"><label class="chk"><input type="checkbox" data-paceon="1"${B.paceOn ? ' checked' : ''}> Custom pace target (everyone sees it)</label>
+        ${B.paceOn ? fld(`Pace target (min : sec ${paceUnit(B)})`, 'pace', B.pace, { big: 1, ok: paceOk(B.pace), ph: run() ? '8:00' : '1:45.0' }) : ''}</div>`
+        : `<div class="f"><label class="chk"><input type="checkbox" data-pcton="1"${B.pctOn ? ' checked' : ''}> Custom target (a % of each rower's own test)</label>
+        ${B.pctOn ? `<div class="fgrid">${fld('Percent', 'pct', B.pct, { big: 1, ok: pctOk(B.pct), ph: '95' })}<label class="f">Of their<select class="in" data-k="pbase">${opt(PBASES, B.pbase)}</select></label></div>` : ''}</div>`}
       <div class="f"><label class="chk"><input type="checkbox" data-keep="1"${B.keep ? ' checked' : ''}> Save to my workouts (reuse later)</label></div>
       <div class="card ppreview"><div class="eyebrow">Preview</div><div class="big num" id="pv">${pt}</div><p class="note" id="pvn">${pn}</p></div>`;
     const others = editing ? '' : Array.from({ length: 7 }, (_, i) => addDays(B.week, i)).filter((d) => d !== B.day && d >= data.today);
@@ -368,7 +391,7 @@ export function openPlan(v, ctx) {
     if (o.cat) B.cat = o.cat;
     if ('act' in o) B.act = o.act;
     if ('unit' in o) B.unit = o.unit;
-    if ('paceOn' in o) { B.paceOn = o.paceOn; B.pace = o.pace || ''; }
+    if ('paceOn' in o) { B.paceOn = o.paceOn; B.pace = o.pace || ''; B.pctOn = !!o.pctOn; B.pct = o.pct || ''; B.pbase = o.pbase || '2k'; }
   };
 
   const fill = () => {
@@ -382,7 +405,7 @@ export function openPlan(v, ctx) {
   };
 
   const resetBuilder = () => {
-    Object.assign(B, { notes: '', name: '', cat: 'Aerobic', type: 'intervals', by: 'time', single: '30:00', openT: '60:00', n: '2', work: '30:00', rest: '1:30', nl: '', useId: '', keep: false, also: [], act: ERG, unit: 'mi', paceOn: false, pace: '' });
+    Object.assign(B, { notes: '', name: '', cat: 'Aerobic', type: 'intervals', by: 'time', single: '30:00', openT: '60:00', n: '2', work: '30:00', rest: '1:30', nl: '', useId: '', keep: false, also: [], act: ERG, unit: 'mi', paceOn: false, pace: '', pctOn: false, pct: '', pbase: '2k' });
     B.rows = { distance: PRESET.distance(), time: PRESET.time() };
     nameTouched = false; nlMsg = null; asking = false;
   };
@@ -433,6 +456,7 @@ export function openPlan(v, ctx) {
       scrollTo = '#pnotice'; draw(); }; });
     const kp = app.querySelector('[data-keep]'); if (kp) kp.onchange = () => { B.keep = kp.checked; };
     const po = app.querySelector('[data-paceon]'); if (po) po.onchange = () => { B.paceOn = po.checked; redrawField(); };
+    const pc = app.querySelector('[data-pcton]'); if (pc) pc.onchange = () => { B.pctOn = pc.checked; redrawField(); };
     app.querySelectorAll('[data-by]').forEach((b) => { b.onclick = () => { B.by = b.dataset.by; draw(); }; });
     app.querySelectorAll('[data-pub]').forEach((b) => { b.onclick = () => { B.published = b.dataset.pub === 'published'; draw(); }; });
     app.querySelectorAll('[data-also]').forEach((b) => { b.onclick = () => { const d = b.dataset.also, i = B.also.indexOf(d); if (i >= 0) B.also.splice(i, 1); else B.also.push(d); B.also.sort(); draw(); }; });
@@ -445,7 +469,7 @@ export function openPlan(v, ctx) {
       if (el.dataset.k === 'nl') el.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); fill(); } };
       else el.onchange = redrawField;   // redraw once a field is left, so a wrong number is marked
     });
-    app.querySelectorAll('select[data-k]').forEach((el) => { el.onchange = () => { setK(el.dataset.k, el.value); if (el.dataset.k === 'cat') refreshPreview(); }; });
+    app.querySelectorAll('select[data-k]').forEach((el) => { el.onchange = () => { setK(el.dataset.k, el.value); if (el.dataset.k === 'cat' || el.dataset.k === 'pbase') refreshPreview(); }; });
     app.querySelectorAll('[data-bulk]').forEach((b) => { b.onclick = () => { bulk = b.dataset.bulk; bulkScope = b.dataset.scope ? b.dataset.scope.split(',') : null; draw(); }; });
     app.querySelectorAll('[data-day]').forEach((b) => { b.onclick = () => { const k = b.dataset.day; if (openG.has(k)) openG.delete(k); else { if (!matchMedia('(min-width: 720px)').matches) openG = new Set(); openG.add(k); } draw(); }; });
     const bn = app.querySelector('[data-bulkno]'); if (bn) bn.onclick = () => { bulk = ''; bulkScope = null; draw(); };

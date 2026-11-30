@@ -3069,6 +3069,17 @@ test('plan page: a saved workout loads back into the builder, or says it cannot'
   assert.strictEqual(buildPieces({ ...runB, pace: '7' }).err.startsWith('Type the pace target'), true);
   assert.ok(buildPieces({ ...runB, single: 'far' }).err);
   assert.strictEqual(buildPieces({ ...base, type: 'single', by: 'time', single: '8:00', ...plain, paceOn: false }).pieces[0].pace, undefined, 'no pace unless the box is ticked');
+  // Custom target on an erg piece is "X% of Y" (David, 2026-11-30): Base plus Target %, saved on every piece, and it loads back.
+  const pc = { ...base, ...plain, type: 'intervals', by: 'time', n: '3', work: '20:00', rest: '2:00', pctOn: true, pct: '95', pbase: "20'" };
+  const pcp = buildPieces(pc).pieces;
+  assert.deepStrictEqual([pcp[0].base, pcp[0].lowPct, pcp[0].highPct, pcp[0].pace], ["20'", '95', '', undefined]);
+  assert.deepStrictEqual([buildPieces({ ...pc, pct: '95-100', pbase: '2k' }).pieces[0].lowPct, buildPieces({ ...pc, pct: '95-100', pbase: '2k' }).pieces[0].highPct], ['95', '100']);
+  assert.deepStrictEqual({ ...round(pc) }, { ...round({ ...pc, pctOn: false }), pctOn: true, pct: '95', pbase: "20'" });
+  assert.deepStrictEqual(round({ ...pc, pct: '105', pbase: '2k' }).pct, '105');
+  ['', 'abc', '0', '250', '100-90'].forEach((x) => assert.ok(buildPieces({ ...pc, pct: x }).err, 'bad percent ' + x));
+  assert.ok(previewOf(pc).note.includes("Target 95% of each rower's 20' watts"));
+  assert.strictEqual(buildPieces({ ...pc, pctOn: false }).pieces[0].base, '');
+  assert.strictEqual(fromPieces([{ workType: 'Time', reps: '1', work: '20:00', base: "20'" }], 'x'), null, 'a Base with no % is not a builder workout');
   const test2k = buildPieces({ ...base, ...plain, type: 'single', by: 'distance', single: '2000', paceOn: true, pace: '1:45.0' }).pieces[0];
   assert.strictEqual(test2k.pace, '1:45.0');
   assert.strictEqual(previewOf({ ...base, ...plain, type: 'single', by: 'distance', single: '2000', paceOn: true, pace: '1:45.0' }).note.includes('Goal pace 1:45.0'), true);

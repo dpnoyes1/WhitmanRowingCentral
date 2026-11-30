@@ -423,9 +423,9 @@ test('targets: steady state range, Threshold/Anaerobic single, overrides, erg on
   assert.strictEqual(at.highW, 172);
   assert.strictEqual(g.formatTarget(at), g.formatTime(at.fastSplit) + ' /500m (172 W)');
   assert.strictEqual(g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'X1')[0], s), null, 'no erg target on a run');
-  // Sprint work (Anaerobic zone) never has a target (David, 2026-11-16), even with an explicit %
+  // Sprint work (Anaerobic zone) has no default target (David, 2026-11-16); a coach-typed "X% of Y" still gives one (2026-11-30)
   assert.strictEqual(g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'U8')[0], s), null);
-  assert.strictEqual(g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'P1')[3], s), null);
+  assert.deepStrictEqual({ ...g.pieceTargetPct(g.workoutPieces(WORKOUTS, 'P1')[3], s) }, { base: '2k', low: 98, high: 98 });
 });
 
 test("Threshold is two zones: 2k Threshold and 20' Threshold (David, 2026-11-30)", () => {
@@ -465,6 +465,25 @@ test("Threshold is two zones: 2k Threshold and 20' Threshold (David, 2026-11-30)
   assert.ok(g.workoutBuildRows_('W9', { name: 'n', pieces: [{ workType: 'Time', work: '20:00', zone: 'Tempo' }] }).error);
   // The retired Threshold target rows go on the next Set up Sheet.
   assert.ok(g.RETIRED_SETTING_KEYS.includes('target.Threshold.2000m') && g.RETIRED_SETTING_KEYS.includes('target.Threshold.20min'));
+});
+
+test('custom target: X% of 2k or 20\' is each rower\'s own number, no stand-in test (David, 2026-11-30)', () => {
+  const s = planSettings();
+  const mk = (extra) => g.workoutPieces([{ 'Workout ID': 'C1', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '20:00', Zone: '2k Threshold', ...extra }], 'C1')[0];
+  const p95 = mk({ Base: "20'", 'Target low %': 95 });
+  // The typed base wins over the zone's own base, and the % is the typed one.
+  assert.deepStrictEqual({ ...g.pieceTargetPct(p95, s) }, { base: "20'", low: 95, high: 95 });
+  const t = g.pieceTargetFromBases(p95, { "20'": 200, '2k': 250 }, s);
+  assert.strictEqual(t.lowW, 190);
+  assert.strictEqual(g.pieceTargetFromBases(mk({ Base: '2k', 'Target low %': 105 }), { '2k': 200 }, s).lowW, 210);
+  assert.strictEqual(g.pieceTargetFromBases(p95, { '2k': 250 }, s), null, 'no 20\' on file: no target, no stand-in');
+  // Sprint pieces take a typed % too
+  assert.ok(g.pieceTargetFromBases({ ...mk({ Base: '2k', 'Target low %': 105 }), zone: 'Anaerobic' }, { '2k': 200 }, s));
+  // The builder saves it as Target % plus Base
+  const rows = g.workoutBuildRows_('W9', { name: 'n', pieces: [{ workType: 'Time', work: '20:00', zone: '', base: "20'", lowPct: '95' }] });
+  assert.ok(!rows.error, rows.error);
+  assert.strictEqual(rows.rows[0]['Base'], "20'");
+  assert.strictEqual(rows.rows[0]['Target low %'], 95);
 });
 
 test('targets: a piece with no test on its base falls back to the other test (David, 2026-11-16)', () => {

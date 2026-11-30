@@ -183,6 +183,27 @@ flow('plan: an open workout (any activity, 60 minutes) saves with no activity or
   await page.context().close();
 });
 
+flow('plan: a custom target is a % of each rower\'s own test, saved as Target % plus Base (David, 2026-11-30)', async ({ browser, server }) => {
+  const page = await newPage(browser, 390);
+  await signInCoach(page, server.url, '#/plan');
+  await page.click('[data-day="2026-10-22"]');
+  await page.click('[data-add="2026-10-22"]');
+  assert.equal(await page.locator('[data-paceon]').count(), 0, 'an erg workout has no single-pace box');
+  await page.fill('input[data-k=name]', 'Twenties at 95');   // first: a field left redraws the form, so type the name before the % box
+  await page.check('[data-pcton]');
+  await page.waitForSelector('input[data-k=pct]');
+  await page.fill('input[data-k=pct]', '95');
+  await page.selectOption('select[data-k=pbase]', "20'");
+  assert.match(await page.textContent('#pvn'), /own 20' test/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing scrolls sideways');
+  await page.evaluate(() => document.querySelector('[data-save=publish]').click());
+  await page.waitForSelector('#pnotice .notice');
+  assert.match(await page.textContent('#pnotice'), /published|saved|added/i, await page.textContent('#pnotice'));
+  const p = server.state.saves.at(-1).pieces[0];
+  assert.deepEqual([p.base, p.lowPct, p.highPct || '', p.pace || ''], ["20'", '95', '', '']);
+  await page.context().close();
+});
+
 flow('log activity: an athlete logs a run and it reaches the Sheet', async ({ browser, server }) => {
   const page = await newPage(browser, 390);
   await signInAthlete(page, server.url, server.athlete, '#/logrun');
