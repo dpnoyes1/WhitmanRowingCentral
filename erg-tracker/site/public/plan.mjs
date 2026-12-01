@@ -300,7 +300,7 @@ export function openPlan(v, ctx) {
       ${B.type === 'open' ? '' : run() || B.paceOn ? `<div class="f"><label class="chk"><input type="checkbox" data-paceon="1"${B.paceOn ? ' checked' : ''}> Custom pace target (everyone sees it)</label>
         ${B.paceOn ? fld(`Pace target (min : sec ${paceUnit(B)})`, 'pace', B.pace, { big: 1, ok: paceOk(B.pace), ph: run() ? '8:00' : '1:45.0' }) : ''}</div>`
         : `<div class="f"><label class="chk"><input type="checkbox" data-pcton="1"${B.pctOn ? ' checked' : ''}> Custom target (a % of each rower's own test)</label>
-        ${B.pctOn ? `<div class="fgrid">${fld('Percent', 'pct', B.pct, { big: 1, ok: pctOk(B.pct), ph: '95' })}<label class="f">Of their<select class="in" data-k="pbase">${opt(PBASES, B.pbase)}</select></label></div>` : ''}</div>`}
+        ${B.pctOn ? `<div class="fgrid">${fld('Percent or range', 'pct', B.pct, { big: 1, ok: pctOk(B.pct), ph: '106-110' })}<label class="f">Of their<select class="in" data-k="pbase">${opt(PBASES, B.pbase)}</select></label></div><p class="note">Type one number (95) or a low-high range (106-110). Athletes see their own split range with watts underneath.</p>` : ''}</div>`}
       <div class="f"><label class="chk"><input type="checkbox" data-keep="1"${B.keep ? ' checked' : ''}> Save to my workouts (reuse later)</label></div>
       <div class="card ppreview"><div class="eyebrow">Preview</div><div class="big num" id="pv">${pt}</div><p class="note" id="pvn">${pn}</p></div>`;
     const others = editing ? '' : Array.from({ length: 7 }, (_, i) => addDays(B.week, i)).filter((d) => d !== B.day && d >= data.today);

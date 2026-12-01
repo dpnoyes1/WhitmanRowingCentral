@@ -204,6 +204,31 @@ flow('plan: a custom target is a % of each rower\'s own test, saved as Target % 
   await page.context().close();
 });
 
+flow('plan: a custom target can be a low-high range, saved as Target % and High % (David, 2026-12-01)', async ({ browser, server }) => {
+  const shotDir = process.env.SHOT_DIR;
+  for (const w of [390, 1280]) {
+    const page = await newPage(browser, w);
+    await signInCoach(page, server.url, '#/plan');
+    await page.click('[data-day="2026-10-22"]');
+    await page.click('[data-add="2026-10-22"]');
+    await page.fill('input[data-k=name]', 'Norwegian 4x4');
+    await page.check('[data-pcton]');
+    await page.waitForSelector('input[data-k=pct]');
+    await page.fill('input[data-k=pct]', '106-110');
+    await page.selectOption('select[data-k=pbase]', "20'");
+    assert.match(await page.textContent('#pvn'), /106-110% of each rower's 20'|own 20' test/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing scrolls sideways');
+    if (shotDir) await page.locator('input[data-k=pct]').scrollIntoViewIfNeeded().then(() => page.screenshot({ path: `${shotDir}/range-${w}.png`, fullPage: true }));
+    if (w === 390) {
+      await page.evaluate(() => document.querySelector('[data-save=publish]').click());
+      await page.waitForSelector('#pnotice .notice');
+      const p = server.state.saves.at(-1).pieces[0];
+      assert.deepEqual([p.base, p.lowPct, p.highPct], ["20'", '106', '110']);
+    }
+    await page.context().close();
+  }
+});
+
 flow('log activity: an athlete logs a run and it reaches the Sheet', async ({ browser, server }) => {
   const page = await newPage(browser, 390);
   await signInAthlete(page, server.url, server.athlete, '#/logrun');
