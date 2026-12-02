@@ -2272,6 +2272,7 @@ test('plan check judges the whole day per workout (David, 2026-11-23)', () => {
   assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 31, 6, 0, 0)), '30:00');
   assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 31, 16, 0, 0)), '40:00');
   assert.strictEqual(g.planMainSetText_(new Date(1900, 0, 1, 12, 0, 0)), '60:00');
+  assert.strictEqual(g.ENTRY_STATUS_VALUES.join(','), 'Full,Modified,Missed,Out');
   assert.ok(g.TEXT_COLUMNS[g.TABS.ENTRIES].indexOf('Main set') >= 0, 'Main set is a plain-text column');
 });
 
