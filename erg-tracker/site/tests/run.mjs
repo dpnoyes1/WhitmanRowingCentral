@@ -2746,6 +2746,21 @@ test('logbook sync: a new result is sent with its full JSON and stroke data', as
   assert.strictEqual(sent.calories, 50);
 });
 
+test('logbook sync: a piece Concept2 left out of its list is added from the totals (Dec 1, a 4 x 4:00 came back with 3 pieces)', () => {
+  const piece = (d) => ({ type: 'time', time: 2400, distance: d, stroke_rate: 32, rest_time: 1800, heart_rate: {} });
+  const lost = LS.normalizeResult(lbApi({ type: 'rower', time: 9600, distance: 3700, workout_type: 'FixedTimeInterval', comments: null,
+    workout: { intervals: [piece(930), piece(925), piece(925)] } }));
+  assert.strictEqual(lost.intervals.length, 4);
+  assert.strictEqual(lost.piecesAdded, 1);
+  assert.deepStrictEqual([lost.intervals[3].timeS, lost.intervals[3].distanceM, lost.intervals[3].rate, lost.intervals[3].restTimeS], [240, 920, '', '']);
+  // A result whose totals match its list is untouched (3 x 4:00 = 12:00, 2674 m vs 2675 m of pieces).
+  const ok = LS.normalizeResult(lbApi({ time: 7200, distance: 2674, workout: { intervals: [piece(892), piece(912), piece(871)] } }));
+  assert.deepStrictEqual([ok.intervals.length, ok.piecesAdded], [3, 0]);
+  // Odd gaps are not guessed at: a gap far from one piece's length, or a single piece.
+  assert.strictEqual(LS.normalizeResult(lbApi({ time: 9000, distance: 3500, workout: { intervals: [piece(930), piece(924), piece(926)] } })).piecesAdded, 0);
+  assert.strictEqual(LS.normalizeResult(lbApi({ time: 4800, distance: 1900, workout: { intervals: [piece(930)] } })).piecesAdded, 0);
+});
+
 test('logbook sync: normalize intervals, totals, bike and bad results', () => {
   const n = LS.normalizeResult(lbApi());
   assert.deepStrictEqual([n.localDate, n.localTime, n.machine, n.dragFactor, n.name], ['2026-10-28', '11:23', 'rower', 98, '3x0:30/0:30r row']);

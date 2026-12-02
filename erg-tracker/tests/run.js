@@ -2327,4 +2327,48 @@ test('no workout assigned = never an absence (David, 2026-11-30)', () => {
   assert.deepStrictEqual(plain(g.openMakeups_('Varsity', '2026-11-30', pr, [])), ['2026-11-25']);
   assert.deepStrictEqual(plain(g.openMakeups_('Novice', '2026-11-30', [{ ...pr[0], noWorkout: ['Varsity'] }], [])), ['2026-11-26']);
 });
+
+test('plan check: settle wait, minutes wording, copies and stale flags (David, 2026-12-02)', () => {
+  const s = planSettings();
+  const W = [
+    { 'Workout ID': 'T1', Name: '60:00 Steady', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '60:00', Rest: '', Zone: 'Aerobic' },
+    { 'Workout ID': 'F4', Name: '4 x 4:00', 'Piece #': 1, Reps: 4, 'Work type': 'Time', Work: '4:00', Rest: '3:00', Zone: '2k Threshold' }
+  ];
+  const day = D(2026, 11, 30);
+  const sched = (id) => [{ Date: day, Squad: 'All', Session: 'Practice', 'Workout ID': id, Published: true, Order: 1 }];
+  const entry = (id, at, extra = {}) => Object.assign({ 'Entry ID': id, 'Athlete ID': 'A901', Athlete: 'Fake One', Date: day, 'Session type': 'Practice', Status: 'Full', 'Review status': '', Activity: 'Erg (RowErg)', 'Submitted at': at, Source: 'Slack' }, extra);
+  const iv = (id, n, sec, m) => ({ 'Entry ID': id, 'Interval #': n, 'Work s': sec, 'Work m': m });
+  const inp = (id) => ({ schedule: sched(id), workouts: W, benchmarks: [], settings: s });
+  const run = (id, entries, ivs, now) => JSON.parse(JSON.stringify(g.pendingPlanFlags(entries, ivs, { A901: 'Varsity' }, inp(id), now, [])));
+  const first = entry('J1', '2026-12-01 06:45'), second = entry('J2', '2026-12-01 06:46'), third = entry('J3', '2026-12-01 06:46');
+  const ivs = [iv('J1', 1, 1200, 4000), iv('J2', 1, 2400, 8000), iv('J3', 1, 1200, 4000)];
+  // Day over, but the athlete saved a minute ago: wait. Ten minutes on, the whole day (80 of 60 minutes) is fine.
+  assert.deepStrictEqual(run('T1', [first], ivs.slice(0, 1), new Date(2026, 11, 1, 6, 47)), [], 'a burst of photos: wait');
+  assert.strictEqual(run('T1', [first], ivs.slice(0, 1), new Date(2026, 11, 1, 7, 30)).length, 1, 'later it is flagged');
+  assert.deepStrictEqual(run('T1', [first, second, third], ivs, new Date(2026, 11, 1, 7, 30)), [], '80 minutes is the 60-minute workout');
+  // Pieces short of the plan say how much was done, not "N intervals logged".
+  const two = run('T1', [first, entry('J4', '2026-12-01 06:46')], [iv('J1', 1, 1200, 4000), iv('J4', 1, 600, 2000)], new Date(2026, 11, 1, 7, 30));
+  assert.strictEqual(two.length, 1);
+  assert.strictEqual(two[0].flag, '30:00 of 60:00 min logged');
+  // An entry a coach already reviewed is listed in the detail too, so the count matches.
+  const rev = run('T1', [Object.assign({}, first, { 'Review status': 'Reviewed, Full' }), entry('J4', '2026-12-01 06:46')], [iv('J1', 1, 1200, 4000), iv('J4', 1, 600, 2000)], new Date(2026, 11, 1, 7, 30));
+  assert.ok(/Already reviewed:/.test(rev[0].detail), rev[0].detail);
+  // The same 4 x 4:00 from a Logbook result (3 pieces) and a photo (4 pieces) is one workout, not 7 intervals.
+  const lb = entry('L1', '2026-12-01 18:05', { Source: 'Logbook' }), ph = entry('P1', '2026-12-02 07:16');
+  const lbIv = [1, 2, 3].map((n) => iv('L1', n, 240, 925)), phIv = [1, 2, 3, 4].map((n) => iv('P1', n, 240, 925));
+  assert.deepStrictEqual(run('F4', [lb, ph], lbIv.concat(phIv), new Date(2026, 11, 2, 9)), [], 'a copy is not counted twice');
+  const items = (list) => list.map((e, i) => ({ e, ivs: [lbIv, phIv][i], i, t: 0 }));
+  assert.deepStrictEqual(Array.from(g.planDedupeItems_(items([lb, ph]))).map((x) => x.e['Entry ID']), ['P1'], 'the entry with more pieces is kept');
+  assert.strictEqual(g.planDedupeItems_(items([lb, Object.assign({}, ph, { Source: 'Logbook' })])).length, 2, 'same source: both stay');
+  // A flagged entry whose day is complete now is stale; one still short is not; today's unfinished day is left alone.
+  const auto = (e) => Object.assign({}, e, { 'Review status': 'Auto Modified' });
+  const stale = (entries, ivs, now) => Array.from(g.planStaleAutoFlags(entries, ivs, { A901: 'Varsity' }, inp('T1'), now));
+  assert.deepStrictEqual(stale([auto(first), second, third], ivs, new Date(2026, 11, 1, 7, 30)), ['J1']);
+  assert.deepStrictEqual(stale([auto(first)], ivs.slice(0, 1), new Date(2026, 11, 1, 7, 30)), [], 'still short');
+  assert.deepStrictEqual(stale([auto(first)], ivs.slice(0, 1), new Date(2026, 10, 30, 23)), [], 'day not over, still short: not judged for good');
+  assert.deepStrictEqual(stale([auto(first)], ivs.slice(0, 1), new Date(2026, 11, 1, 6, 47)), [], 'still saving');
+  assert.deepStrictEqual(stale([Object.assign(auto(first), { Status: 'Modified' }), second, third], ivs, new Date(2026, 11, 1, 7, 30)), [], 'only Completed entries');
+  assert.strictEqual(g.planWorkTotalText_([iv('x', 1, 2580, 0)], [{ workType: 'Time', workS: 3600 }]), '43:00 of 60:00 min logged');
+  assert.strictEqual(g.planWorkTotalText_([iv('x', 1, 0, 5270)], [{ workType: 'Distance', workM: 6000 }]), '5270 of 6000 m logged');
+});
 console.log(`${passed} tests passed`);
