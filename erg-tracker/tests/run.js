@@ -1178,6 +1178,19 @@ test('incomplete workouts (David, 2026-11-17): stopped early, best of several wo
   assert.strictEqual(g.plannedBest(e40, 'Varsity', sched, W, ivs40).row['Workout ID'], 'X40');
   assert.strictEqual(g.plannedBest(e40, 'Varsity', sched.slice().reverse(), W, ivs40).row['Workout ID'], 'X40');
   assert.strictEqual(g.plannedBest(e40, 'Varsity', sched, W, [iv(1, 1500)]).row['Workout ID'], 'X20', 'closest: 25:00 is nearer 20:00');
+  // Leni, 2026-12-02: 15:00 plans for erg and for a run on one day. A 15:00 BikeErg takes the erg slot, never the run slot.
+  const W4 = [
+    { 'Workout ID': 'RN', Name: "15' Run", 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '15:00', Zone: 'Aerobic', Activity: 'Run' },
+    { 'Workout ID': 'BK', Name: "15' Bike Erg", 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '15:00', Zone: 'Aerobic', Activity: 'BikeErg' }
+  ];
+  const sched4 = [
+    { Date: day, Squad: 'All', Session: 'Practice', 'Workout ID': 'RN', Published: true, Order: 1 },
+    { Date: day, Squad: 'All', Session: 'Practice', 'Workout ID': 'BK', Published: true, Order: 2 }
+  ];
+  const eBike = Object.assign({}, e40, { 'Entry ID': 'EB', Activity: 'BikeErg' });
+  assert.strictEqual(g.plannedBest(eBike, 'Varsity', sched4, W4, [Object.assign(iv(1, 900), { 'Work m': 6136 })]).row['Workout ID'], 'BK', 'BikeErg 15:00 is the Bike Erg workout, not the run');
+  const eRun = Object.assign({}, e40, { 'Entry ID': 'ER', Activity: 'Run' });
+  assert.strictEqual(g.plannedBest(eRun, 'Varsity', sched4, W4, [iv(1, 900)]).row['Workout ID'], 'RN', 'a 15:00 run still takes the run');
   assert.strictEqual(g.plannedBest(e40, 'Varsity', [], W, ivs40), null);
   const inp = { schedule: sched, workouts: W, benchmarks: [], settings: s };
   const squads = { A901: 'Varsity' };
