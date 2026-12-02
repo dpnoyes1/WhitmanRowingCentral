@@ -535,9 +535,10 @@ function notLoggedCard(nl, squad, tab = 'today') {
   const dayBody = (d) => {
     if (!d.planned) return { n: 0, html: '<p class="muted">No workout assigned.</p>' };
     const none = d.none.filter(inSq), part = d.partial.filter(inSq);
-    const row = (r, kind) => `<details class="nl-row"><summary><a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a> <span class="pill ${kind === 'none' ? 'warn' : ''}">${kind === 'none' ? 'None' : 'Partial'}</span><span class="muted small"> ${r.done.length} of ${r.planned}</span></summary>
-      <ul class="small nl-missing">${r.missing.map((m) => `<li>Missing: ${esc(m)}</li>`).join('')}${r.done.map((m) => `<li class="muted">Logged: ${esc(m)}</li>`).join('')}</ul></details>`;
-    const html = none.length || part.length ? none.map((r) => row(r, 'none')).join('') + part.map((r) => row(r, 'partial')).join('') : '<p class="muted">Everyone has logged.</p>';
+    const names = (l) => l.map((r) => `<a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>`).join(' · ');
+    const html = none.length || part.length
+      ? `${part.length ? `<h3 class="nl-h">Partial <span class="pill">${part.length}</span></h3><ul class="nl-list">${part.map((r) => `<li><a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a> <span class="muted small">missing ${r.missing.map(esc).join(', ')}</span></li>`).join('')}</ul>` : ''}${none.length ? `<h3 class="nl-h">None <span class="pill warn">${none.length}</span></h3><p class="small">${names(none)}</p>` : ''}`
+      : '<p class="muted">Everyone has logged.</p>';
     return { n: none.length + part.length, html };
   };
   let n, body;
