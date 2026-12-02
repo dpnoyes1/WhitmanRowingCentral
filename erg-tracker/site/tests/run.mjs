@@ -3501,6 +3501,12 @@ test('callSheet: an HTML page from Google is retried, not shown as a JSON error'
   assert.strictEqual(n, -9, 'no retry unless asked');
 });
 
+test('slack photo save: a busy Sheet is retried 4 times, 5 s apart', async () => {
+  const { BUSY_RETRIES, BUSY_DELAY_MS } = await import('../lib/slackphoto.mjs');
+  assert.strictEqual(BUSY_RETRIES, 4);
+  assert.strictEqual(BUSY_DELAY_MS, 5000);
+});
+
 test("1' test: site stats and Slack shapes", () => {
   assert.ok(S.TESTS.includes('1min'));
   assert.strictEqual(S.TEST_LABELS['1min'], "1'");

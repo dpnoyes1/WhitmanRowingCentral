@@ -466,6 +466,20 @@ function athleteIncompleteMsgsOn_(settings) {
 }
 
 /**
+ * planFlagsAfterSave_ for a caller that has already let go of the lock (slackSave_): takes the lock for the check and
+ * gives up after 10 s. The 15-minute sweep then finds the entry, so nothing is lost. Never throws.
+ */
+function planFlagsAfterSaveLocked_(entry, squads) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return false;
+  try {
+    return planFlagsAfterSave_(entry, squads);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * Right after a Slack or site save (the caller holds the script lock): runs the plan check for that
  * athlete's recent entries, so a workout that isn't the plan is marked Modified and posted at once.
  * 'Missed' or 'Modified' when the saved entry was flagged (so the reply says the mark it got), else false.

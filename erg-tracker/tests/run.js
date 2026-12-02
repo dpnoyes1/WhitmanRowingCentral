@@ -1770,6 +1770,25 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
   assert.ok(!JSON.stringify(feed).includes('SECRETFILEID'), 'no Drive link in the feed');
 });
 
+test('photos: the same photo sent again within 30 minutes is not saved twice', () => {
+  const now = new Date(2026, 11, 1, 18, 45).getTime();
+  const mine = { athleteId: 'A901', workS: 300, workM: 1200, intervals: 1 };
+  const row = (over) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A901', 'Submitted at': new Date(now - 5 * 60000), Date: new Date(2026, 11, 1), 'Work s': 300.2, 'Work m': 1204, Intervals: 1, Source: 'Slack', 'Review status': '', ...over });
+  const hit = (over, m) => g.photoFindRecentResend_(m || mine, [row(over)], now);
+  assert.ok(hit({}), 'same totals 5 minutes apart');
+  assert.ok(hit({ Date: new Date(2026, 10, 30) }), 'the chosen date is ignored');
+  assert.ok(hit({ 'Submitted at': new Date(now - 29 * 60000) }) && !hit({ 'Submitted at': new Date(now - 31 * 60000) }), '30 minute window');
+  assert.ok(!hit({ 'Submitted at': new Date(now + 60000) }), 'not a row from the future');
+  assert.ok(hit({ 'Submitted at': new Date(now - 60000).toISOString() }), 'text timestamps work');
+  assert.ok(!hit({ 'Work m': 1230 }) && !hit({ 'Work s': 310 }), 'different meters or time');
+  assert.ok(!hit({ Intervals: 4 }), 'different number of pieces');
+  assert.ok(!hit({ 'Athlete ID': 'A902' }), 'another athlete');
+  assert.ok(!hit({ Source: 'Logbook' }) && !hit({ 'Review status': 'Rejected' }), 'only live Slack entries');
+  assert.ok(!hit({}, { ...mine, workM: 0 }), 'blank totals never match');
+  assert.strictEqual(g.photoFindRecentResend_(mine, [], now), null);
+  assert.strictEqual(g.PHOTO_RESEND_WINDOW_MS, 30 * 60000);
+});
+
 test('settings page: values are checked and stored the way the Sheet code reads them', () => {
   const field = (k) => g.settingsPageField_(k);
   const parse = (k, v) => JSON.parse(JSON.stringify(g.settingsParse_(field(k), v)));

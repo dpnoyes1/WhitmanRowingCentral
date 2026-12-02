@@ -18,6 +18,9 @@ const MAX_PIECES = 10;
 export const MAX_PHOTOS = 4;   // photos read from one message (David, 2026-11-20)
 export const READING = ':eyes: Got your photo, reading it now. This takes a few seconds.';
 export const SAVING = ':hourglass_flowing_sand: Saving, this can take several seconds. Please wait...';
+// A busy Sheet (many photos at once) is retried: up to 4 more tries, 5 s apart (David, 2026-12-01).
+export const BUSY_RETRIES = 4;
+export const BUSY_DELAY_MS = 5000;
 const TOO_OLD_MS = 24 * 3600 * 1000;   // a pending photo is forgotten after a day
 
 /** A client with the one call readErgScreen needs, over plain fetch (no SDK dependency). */
@@ -485,7 +488,7 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
   let result;
   try {
     result = await callSheet(envFn, fetchImpl, { action: 'slack-photo', slackUserId: payload.user.id, slackName: name, token, athlete: card.athlete,
-      photo: { benchmark, date: card.date, machine: card.machine, title: card.title, pieces: card.pieces, rpe: '', note: card.note, image: card.image || '', ...(session || {}) } });
+      photo: { benchmark, date: card.date, machine: card.machine, title: card.title, pieces: card.pieces, rpe: '', note: card.note, image: card.image || '', ...(session || {}) } }, { retries: BUSY_RETRIES, delayMs: BUSY_DELAY_MS });   // a busy Sheet is retried; the same token keeps it from saving twice
   } catch (err) {
     result = { status: 'error', error: err.message };
   }

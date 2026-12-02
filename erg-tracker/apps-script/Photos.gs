@@ -30,9 +30,34 @@ function photoFileId_(link) {
  */
 function photoSameWorkout_(mine, candidate) {
   if (String(mine.athleteId) !== String(candidate.athleteId) || mine.date !== candidate.date) return false;
+  return photoSameTotals_(mine, candidate);
+}
+
+/** Pure: meters within 1% (at least 20 m) and time within 1.5% (at least 5 s); blank or zero totals never match. */
+function photoSameTotals_(mine, candidate) {
   var m = Number(mine.workM), cm = Number(candidate.workM), s = Number(mine.workS), cs = Number(candidate.workS);
   if (!(m > 0) || !(cm > 0) || !(s > 0) || !(cs > 0)) return false;
   return Math.abs(m - cm) <= Math.max(20, 0.01 * m) && Math.abs(s - cs) <= Math.max(5, 0.015 * s);
+}
+
+var PHOTO_RESEND_WINDOW_MS = 30 * 60 * 1000;   // the same photo sent again within half an hour is a resend
+
+/**
+ * Pure (David, 2026-12-01): the Slack entry saved in the last 30 minutes that is the same photo sent again, or null.
+ * Same athlete, same totals (meters within 1%, time within 1.5%) and same number of pieces. The chosen date is
+ * ignored: a resend can carry a different date. `mine` is { athleteId, workS, workM, intervals }; Entries rows
+ * are matched on 'Submitted at' (a Date or text). Only Slack entries that are not rejected count.
+ */
+function photoFindRecentResend_(mine, entries, nowMs) {
+  var hits = entries.filter(function (e) {
+    if (String(e.Source) !== 'Slack' || /reject/i.test(String(e['Review status']))) return false;
+    if (String(e['Athlete ID']) !== String(mine.athleteId)) return false;
+    var at = e['Submitted at'] instanceof Date ? e['Submitted at'].getTime() : Date.parse(String(e['Submitted at'] || ''));
+    if (!isFinite(at) || nowMs - at < 0 || nowMs - at > PHOTO_RESEND_WINDOW_MS) return false;
+    if (Number(e.Intervals) !== Number(mine.intervals)) return false;
+    return photoSameTotals_(mine, { workS: e['Work s'], workM: e['Work m'] });
+  });
+  return hits.length ? hits[0] : null;
 }
 
 /** Pure: an Entries object -> the shape photoSameWorkout_ compares. */
@@ -99,6 +124,43 @@ function photoBeforeWrite_(photoBase64) {
     }
     return out;
   };
+}
+
+/**
+ * For slackSave_ (under the lock): the same photo sent again within 30 minutes is not saved a second time.
+ * Answers { status: 'duplicate' } (ErgBot says "Already saved"). Returns null when it is a new workout.
+ */
+function photoResendGuard_(result) {
+  var e = result.entry;
+  var mine = { athleteId: e['Athlete ID'], workS: e['Work s'], workM: e['Work m'], intervals: e.Intervals };
+  var twin = photoFindRecentResend_(mine, readObjects_(TABS.ENTRIES), Date.now());
+  if (!twin) return null;
+  logChange_({ Who: 'slack', Tab: TABS.ENTRIES, 'Row ID': String(twin['Entry ID']), Note: 'Photo sent again, not saved twice (' + e['Athlete'] + ')' });
+  return { status: 'duplicate', entryId: String(twin['Entry ID']) };
+}
+
+/**
+ * After the save lock is released: copies the photo to Drive (slow, needs no lock), then takes the lock for a
+ * moment to put the link on the entry. 'saved' or 'failed'; the workout is already saved either way.
+ */
+function photoAttachAfterWrite_(entryId, photoBase64) {
+  try {
+    var link = savePhotoCopy_(photoBase64, entryId);
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) throw new Error('Sheet busy, photo link not added');
+    try {
+      var found = findEntryBy_('Entry ID', entryId);
+      if (!found) throw new Error('Entry not found');
+      setPhotoLink_(found, link);
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+    return 'saved';
+  } catch (err) {
+    logChange_({ Who: 'slack', Tab: '(photo)', 'Row ID': entryId, Note: 'PHOTO SAVE ERROR: ' + err.message });
+    return 'failed';   // the workout still saves; the coach can ask for the photo again
+  }
 }
 
 /**
