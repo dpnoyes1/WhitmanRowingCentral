@@ -15,10 +15,21 @@ const pace = (s, m, per, label) => { const p = Math.round(s / m * per); return `
 /** True when the erg reader found nothing at all: not a Concept2 screen, so it may be a run. */
 export const looksLikeNoErg = (read) => !!read && read.totalTimeS == null && read.totalMeters == null && !(read.pieces || []).length;
 
-export function runBlocks(text, token) {
+/** True when the athlete's squad has a practice with a published workout on `date` (David, 2026-12-02: the blue button follows the day). */
+export function practiceOn(feed, athlete, date) {
+  const squad = String((athlete && athlete.squad) || '').toLowerCase();
+  return ((feed && feed.practices) || []).some((p) => p.date === date && !p.canceled &&
+    (!/^(varsity|novice)$/i.test(p.squad || '') || String(p.squad).toLowerCase() === squad) &&
+    !(p.noWorkout || []).some((x) => String(x).toLowerCase() === squad));
+}
+
+/** The blue (primary) button is "at practice" on a practice day, else "on my own". Both stay available. */
+export function runBlocks(text, token, practiceDay = false) {
   const btn = (id, label, style) => ({ type: 'button', action_id: id, value: token, text: { type: 'plain_text', text: label }, ...(style ? { style } : {}) });
+  const oyo = btn('photo_run_oyo', 'Save: on my own', practiceDay ? undefined : 'primary');
+  const prac = btn('photo_run_practice', 'Save: at practice', practiceDay ? 'primary' : undefined);
   return [{ type: 'section', text: { type: 'mrkdwn', text } },
-    { type: 'actions', elements: [btn('photo_run_oyo', 'Save: on my own', 'primary'), btn('photo_run_practice', 'Save: at practice'), btn('photo_cancel', 'Cancel')] }];
+    { type: 'actions', elements: [oyo, prac, btn('photo_cancel', 'Cancel')] }];
 }
 
 export function runSummary(r) {
@@ -42,18 +53,24 @@ export async function startRunCard({ client, bytes, who, user, envFn, fetchImpl,
     return { status: 'run_other' };
   }
   let athleteId = '';
+  let practiceDay = !!deps.practiceDay;
   try {
     if (deps.athleteIdOf) athleteId = await deps.athleteIdOf(who.athlete);
-    else { const { data } = await getFeed(envFn, { fetchImpl }); athleteId = (data.athletes.find((a) => a.name === who.athlete && a.active) || {}).id || ''; }
+    else {
+      const { data } = await getFeed(envFn, { fetchImpl });
+      const a = data.athletes.find((x) => x.name === who.athlete && x.active);
+      athleteId = (a || {}).id || '';
+      practiceDay = practiceOn(data, a, today);
+    }
   } catch { /* below */ }
   if (!athleteId) { await say(':warning: I could not find you on the roster just now. Please send the screenshot again in a minute.'); return { status: 'error' }; }
   let copy = '';
   try { copy = (await (deps.makeCopy || makeKeepCopy)(bytes)).bytes.toString('base64'); } catch { /* the run is still logged without it */ }
   const token = randomBytes(9).toString('hex');
-  const card = { kind: 'run', user, athlete: who.athlete, athleteId, activity: 'Run', meters, timeS, date: today, image: copy, hr: read.avgHr > 0 ? read.avgHr : 0, flags: read.flags || [], at: Date.now() };
+  const card = { kind: 'run', practiceDay, user, athlete: who.athlete, athleteId, activity: 'Run', meters, timeS, date: today, image: copy, hr: read.avgHr > 0 ? read.avgHr : 0, flags: read.flags || [], at: Date.now() };
   await store.set('card:' + token, card);
   const text = `*For ${who.athlete}:* ${runSummary({ ...read, meters, timeS })}${read.avgHr > 0 ? `, average heart rate ${read.avgHr} bpm` : ''}, today. Check the numbers, then save.${read.flags.length ? '\n_Note: ' + read.flags.join('; ') + '_' : ''}`;
-  await say(text, runBlocks(text, token));
+  await say(text, runBlocks(text, token, practiceDay));
   return { status: 'card', athlete: who.athlete, kind: 'run' };
 }
 
@@ -74,6 +91,6 @@ export async function saveRunCard({ payload, card, token, envFn, fetchImpl, stor
   if (result.status === 'duplicate') { await line(':information_source: Already saved. Nothing changed.'); return { status: 'duplicate' }; }
   await store.set('card:' + token, card);   // let her press again
   await reply({ replace_original: true, text: `${base}\n:warning: Not saved: ${result.message || result.error || result.status}. Press a button to try again.`,
-    blocks: runBlocks(`${base}\n:warning: Not saved: ${result.message || result.error || result.status}. Press a button to try again.`, token) });
+    blocks: runBlocks(`${base}\n:warning: Not saved: ${result.message || result.error || result.status}. Press a button to try again.`, token, !!card.practiceDay) });
   return { status: result.status };
 }

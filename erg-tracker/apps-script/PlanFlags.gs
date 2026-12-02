@@ -3,20 +3,23 @@
  * exactly the planned workout (fewer pieces, a piece cut short, a different workout, or a skipped workout on
  * a day with several) gets one message in the coach channel (David, 2026-11-23: it stays Completed until a coach
  * presses Mark Modified; under half of the plan is still marked Missed at once; before that it was marked Modified first)
- * (#ergbot-coaches, through the alert webhook) with three buttons: Mark Modified, Keep Completed, Open
+ * (#ergbot-coaches; since 2026-12-02 through the site's ErgBot app, one message per athlete and day rewritten in
+ * place, see runPlanFlags_; the alert webhook is the fallback) with three buttons: Mark Modified, Keep Completed, Open
  * in Sheet. It runs right after a Slack or site save, and an every-15-minutes sweep catches the rest (Logbook,
  * Form). The Netlify function behind the Slack app (site/functions/slack-background.mjs) sends a press back
  * here through the feed key. Only member IDs in Settings slack.coach_ids may decide; the first press wins and
  * the other coaches see who pressed.
  */
 
-var PLAN_FLAGS_POSTED_PROP = 'PLAN_FLAGS_POSTED';
+var PLAN_FLAGS_POSTED_PROP = 'PLAN_FLAGS_POSTED';   // retired 2026-12-02 (alert records below replace it)
 var PLAN_FLAG_LOOKBACK_DAYS = 3;
 var PLAN_FLAG_ACTION = 'plan-flag-action';
 var PLAN_FLAG_REVIEWED = 'Reviewed, Full';
 var PLAN_FLAG_MODIFIED = 'Reviewed, Modified';
 var PLAN_FLAG_AUTO = 'Auto Modified';   // flagged by the plan check, waiting for a coach: Missed when under half was done, else still Full (Completed) since 2026-11-23
 var PLAN_FLAG_MISSED = 'Reviewed, Missed';
+/** Review statuses that mean a coach decided the day (a plan-flag button, the Attendance page). No new alert after one (David, 2026-12-02). */
+var PLAN_COACH_DECIDED = [PLAN_FLAG_REVIEWED, PLAN_FLAG_MODIFIED, PLAN_FLAG_MISSED, 'Reviewed, Coach'];
 
 // ---- Pure parts (tested in Node) ----
 
@@ -49,11 +52,19 @@ function pendingPlanFlags(entries, intervals, squads, inp, today, posted, settle
       var best = (e['Entry ID'] in bestOf) ? bestOf[e['Entry ID']] : plannedBest(e, squads[e['Athlete ID']], inp.schedule, inp.workouts, byEntry[e['Entry ID']] || []);
       if (!best || !best.pieces.length) return;
       var key = e['Athlete ID'] + '|' + dayKey_(best.row.Date);
-      if (!groups[key]) { groups[key] = { day: dayKey_(best.row.Date), first: e, rows: [], work: {}, done: {}, out: false }; order.push(key); }
+      if (!groups[key]) {
+        var gday = dayKey_(best.row.Date);
+        groups[key] = { day: gday, first: e, rows: [], work: {}, done: {}, out: false,
+          holdUntil: gday === todayKey ? planPracticeEndMs_(inp.practices, squads[e['Athlete ID']], gday) : 0 };
+        order.push(key);
+      }
       var g = groups[key];
+      // Once a coach decided any entry that day, later entries just count as Completed: no alert (David, 2026-12-02).
+      if (PLAN_COACH_DECIDED.indexOf(review) >= 0) g.decided = true;
       if (String(e.Status) === 'Out') { g.out = true; return; }
       g.done[String(best.row['Workout ID']).trim()] = true;
-      var open = String(e.Status) === 'Full' && review === '' && posted.indexOf(e['Entry ID']) < 0;
+      // An entry the check already flagged (Auto Modified) is judged again with the day, so its one alert can be updated in place.
+      var open = String(e.Status) === 'Full' && (review === '' || review === PLAN_FLAG_AUTO) && posted.indexOf(e['Entry ID']) < 0;
       // An open workout (any activity, N weighted minutes) is judged on the whole day's total, once the day is over.
       if (planIsOpen_(best.pieces)) {
         g.openPlan = g.openPlan || { wantS: best.pieces[0].workS, pieces: best.pieces, all: [], flaggable: [] };
@@ -80,7 +91,10 @@ function pendingPlanFlags(entries, intervals, squads, inp, today, posted, settle
   var out = [];
   order.forEach(function (key) {
     var g = groups[key];
+    if (g.decided) return;
     Object.keys(g.work).forEach(function (wid) { planJudgeWorkout_(g, g.work[wid], inp, todayKey, today.getTime(), settled); });
+    // Practice is still on (until the Practices row's Window end, 30 min after it ends): nothing is judged yet (David, 2026-12-02).
+    if (g.holdUntil && today.getTime() < g.holdUntil) g.rows.forEach(function (r) { r.flag = ''; });
     if (g.openPlan && !g.out && g.day < todayKey && g.openPlan.flaggable.length) {
       var res = planOpenResult_(planOpenCountedS_(g.openPlan.all, inp.settings), g.openPlan.wantS);
       var openFlag = res.met ? '' : planOpenFlagText_(res);
@@ -106,6 +120,8 @@ function pendingPlanFlags(entries, intervals, squads, inp, today, posted, settle
       .filter(function (r, i, all) { return all.indexOf(r) === i; });   // an open day gives every entry the same reason
     if (skipped.length) reasons.push('Not logged: ' + skipped.join(', '));
     out.push({
+      athleteId: String(g.first['Athlete ID']), day: g.day,
+      autoIds: hit.filter(function (x) { return String(x.e['Review status'] || '').trim() === PLAN_FLAG_AUTO; }).map(function (x) { return x.e['Entry ID']; }),
       entryIds: hit.map(function (x) { return x.e['Entry ID']; }), entryId: hit[0].e['Entry ID'],
       missedIds: hit.filter(function (x) { return x.missed; }).map(function (x) { return x.e['Entry ID']; }),
       athlete: g.first.Athlete, date: hit[0].e.Date, sessionType: hit[0].e['Session type'], flag: reasons.join('. '),
@@ -174,6 +190,8 @@ function planJudgeWorkout_(g, w, inp, todayKey, nowMs, settled) {
   var unfinished = !!c.short || (c.logged < c.planned && /intervals logged/.test(c.reason)) || lessWork;
   var held = false;
   if (flag && unfinished && g.day >= todayKey) { flag = ''; held = true; }   // still today: the rest may come
+  // A different workout waits until the practice window ends (David, 2026-12-02): the rest of practice may make it whole.
+  if (flag && g.holdUntil && nowMs && nowMs < g.holdUntil) { flag = ''; held = true; }
   // The day is over but the athlete is still sending photos (Dec 1: the first of three photos was judged
   // alone, 20 of 60 minutes, seconds before the other two arrived): wait until the last save is a few minutes old.
   if (flag && unfinished && g.day < todayKey && nowMs) {
@@ -192,6 +210,26 @@ function planJudgeWorkout_(g, w, inp, todayKey, nowMs, settled) {
     g.rows.push({ e: x.e, pieces: w.best.pieces, flag: missed ? flag + '; under half of the planned work' : flag, missed: missed, warmCool: warmCool, also: also });
   });
   if (settled && !held) items.forEach(function (x) { settled[x.e['Entry ID']] = true; });
+}
+
+/**
+ * When practice is over for a squad on a day: the latest Window end (End + shift.window_pad_min, 30 min) of that day's
+ * Practices rows for the squad, not canceled, as a time in ms. 0 when there is no such row (a make-up on an off day). Pure.
+ */
+function planPracticeEndMs_(practices, squad, day) {
+  var end = 0;
+  (practices || []).forEach(function (p) {
+    if (!isDate_(p.Date) || dayKey_(p.Date) !== day || /cancel/i.test(String(p.Status || '')) || !practiceForSquad_(p.Squad, squad)) return;
+    var w = p['Window end'], h, m;
+    if (isDate_(w)) { h = w.getHours(); m = w.getMinutes(); } else {
+      var hm = /^\s*(\d{1,2}):(\d{2})/.exec(String(w || ''));
+      if (!hm) return;
+      h = Number(hm[1]); m = Number(hm[2]);
+    }
+    var ms = new Date(p.Date.getFullYear(), p.Date.getMonth(), p.Date.getDate(), h, m).getTime();
+    if (ms > end) end = ms;
+  });
+  return end;
 }
 
 /** After the day is over, wait this long after the athlete's last save before judging a short day (a burst of photos). */
@@ -475,6 +513,7 @@ function planBatchItems(items) {
     var ids = [];
     list.forEach(function (it) { it.entryIds.forEach(function (id) { ids.push(id); }); });
     out.push({
+      members: list.map(function (it) { return { athleteId: it.athleteId, day: it.day, ids: it.entryIds, sig: planAlertSig_(it) }; }),
       entryIds: ids, entryId: ids[0], missedIds: [], athlete: list.length + ' athletes', date: list[0].date, sessionType: list[0].sessionType,
       flag: flags.join('. '),
       detail: list.map(function (it) { return '\u2022 ' + it.athlete + ': ' + it.flag; }).join('\n').slice(0, 2400)
@@ -484,11 +523,11 @@ function planBatchItems(items) {
 }
 
 /** The Slack message for one flagged item: text plus Block Kit buttons. The buttons carry every Entry ID it covers. */
-function planFlagMessage(item, sheetUrl) {
+function planFlagMessage(item, sheetUrl, updated) {
   // Since 2026-11-23 (David) any log in the practice window is Completed by default, even under half of the plan;
   // the coach downgrades it with a button. `missedIds` now only says the entry did under half of the plan.
   var underHalf = !!(item.missedIds && item.missedIds.length);
-  var text = ':warning: Plan check: ' + item.athlete + ', ' + planFlagDay_(item.date) + ', ' + item.sessionType + '. ' +
+  var text = ':warning: Plan check' + (updated ? ' (updated)' : '') + ': ' + item.athlete + ', ' + planFlagDay_(item.date) + ', ' + item.sessionType + '. ' +
     'Counted as Completed, but it may be ' + (underHalf ? 'Modified or Missed' : 'Modified') +
     ': ' + item.flag + '.' + (item.detail ? '\n' + item.detail : '');
   var ids = (item.entryIds || [item.entryId]).join(',');
@@ -537,6 +576,86 @@ function planFlagAutoSet_(row, missed) {
   return { 'Review status': PLAN_FLAG_AUTO };
 }
 
+// ---- One alert per athlete and day (David, 2026-12-02) ----
+// Each alert is remembered in a Script property PLAN_ALERT|<Athlete ID>|<day>: { ts, ch, sig, at, head, ids, batch, closed }.
+// ts/ch: the Slack message (blank when it went through the webhook, which cannot be edited); sig: what it said; at: when
+// first posted (ms); head: its first line; ids: the Entry IDs its buttons cover; batch: part of a "Not logged" summary.
+
+var PLAN_ALERT_PREFIX = 'PLAN_ALERT|';
+var PLAN_ALERT_CLOSE_MS = 7 * 24 * 3600 * 1000;    // unanswered this long: closed as Completed (David, 2026-12-02)
+var PLAN_ALERT_KEEP_MS = 21 * 24 * 3600 * 1000;    // records older than this are dropped
+
+function planAlertKey_(athleteId, day) { return PLAN_ALERT_PREFIX + athleteId + '|' + day; }
+
+/** A short fingerprint of a string (djb2), so a record stays small. Pure. */
+function planHash_(str) {
+  var h = 5381;
+  str = String(str || '');
+  for (var i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/** What an alert said: its entries, reason and detail. A change means the message is rewritten. Pure. */
+function planAlertSig_(item) {
+  return (item.entryIds || []).slice().sort().join(',') + '|' + item.flag + '|' + planHash_(item.detail);
+}
+
+/** The alert's first line, kept for the closed/cleared rewrite. Pure. */
+function planAlertHead_(item) {
+  return ('Plan check: ' + item.athlete + ', ' + planFlagDay_(item.date) + ', ' + item.sessionType + '. ' + item.flag).slice(0, 300);
+}
+
+/**
+ * Splits the plan check's items by the alert already posted for that athlete and day: `fresh` (no alert yet),
+ * `changed` ({ item, rec }: the alert says something else now, or it was closed and the day is flagged again: rewrite
+ * it), `adopt` (every entry was already flagged before alert records existed: remember it, post nothing); the rest are
+ * unchanged and left alone. Pure.
+ */
+function planAlertSort_(items, records) {
+  var out = { fresh: [], changed: [], adopt: [] };
+  items.forEach(function (it) {
+    var rec = records[planAlertKey_(it.athleteId, it.day)];
+    var auto = it.autoIds || [];
+    if (!rec && it.entryIds.length && it.entryIds.every(function (id) { return auto.indexOf(id) >= 0; })) out.adopt.push(it);
+    else if (!rec) out.fresh.push(it);
+    else if (rec.closed || rec.sig !== planAlertSig_(it)) out.changed.push({ item: it, rec: rec });
+  });
+  return out;
+}
+
+/** Entry ID -> { key, rec } for every alert record. Pure. */
+function planAlertByEntry_(records) {
+  var out = {};
+  Object.keys(records).forEach(function (k) { (records[k].ids || []).forEach(function (id) { out[id] = { key: k, rec: records[k] }; }); });
+  return out;
+}
+
+/**
+ * Entries flagged by the plan check (Full, Auto Modified) that no coach answered for 7 days after the alert: they close
+ * as Completed (David, 2026-12-02). With no record, or one adopted from before 2026-12-02 (`legacy`), the 7 days run
+ * from the end of the entry's day. Returns Entry IDs. Pure.
+ */
+function planAutoCloseIds_(entries, records, nowMs) {
+  var byEntry = planAlertByEntry_(records);
+  return entries.filter(function (e) {
+    if (String(e.Status) !== 'Full' || String(e['Review status'] || '').trim() !== PLAN_FLAG_AUTO || !isDate_(e.Date)) return false;
+    var found = byEntry[e['Entry ID']];
+    var from = found && found.rec.at && !found.rec.legacy ? found.rec.at : new Date(e.Date.getFullYear(), e.Date.getMonth(), e.Date.getDate() + 1).getTime();
+    return nowMs >= from + PLAN_ALERT_CLOSE_MS;
+  }).map(function (e) { return e['Entry ID']; });
+}
+
+/** Record keys to drop: first posted more than 21 days ago. Pure. */
+function planAlertStale_(records, nowMs) {
+  return Object.keys(records).filter(function (k) { return !(records[k].at > nowMs - PLAN_ALERT_KEEP_MS); });
+}
+
+/** The rewrite of an alert that is over (closed after 7 days, or cleared by later entries): its first line and why, no buttons. Pure. */
+function planClosedMessage_(rec, line) {
+  var text = ':white_check_mark: ' + (rec.head || 'Plan check') + '\n' + line;
+  return { text: text, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: rec.head || 'Plan check' } }, { type: 'context', elements: [{ type: 'mrkdwn', text: line }] }] };
+}
+
 // ---- Sheet side ----
 
 /** Every-15-minutes trigger: marks and posts every newly flagged item. */
@@ -551,6 +670,7 @@ function sweepPlanFlags() {
     var reload = function () { data.entries = readObjects_(TABS.ENTRIES); data.intervals = readObjects_(TABS.INTERVALS); };
     if (moveExtrasToOyo_(squads, data)) reload();
     if (clearStaleAutoFlags_(squads, data)) reload();
+    if (closeUnansweredFlags_(data)) reload();
     return runPlanFlags_(function (posted) {
       return pendingPlanFlags(data.entries, data.intervals, squads, data.inp, new Date(), posted);
     });
@@ -569,28 +689,110 @@ function clearStaleAutoFlags_(squads, data) {
   try {
     data = data || { entries: readObjects_(TABS.ENTRIES), intervals: readObjects_(TABS.INTERVALS), inp: planInputs_() };
     var ids = planStaleAutoFlags(data.entries, data.intervals, squads, data.inp, new Date());
-    var cleared = [];
-    ids.forEach(function (id) {
-      var entry = entryRowById_(id);
-      if (!entry || String(entry.Status) !== 'Full' || String(entry['Review status'] || '').trim() !== PLAN_FLAG_AUTO) return;
-      writeEntryCells_(entry, { 'Review status': '' }, 'Plan check', 'later entries made the day complete');
-      var line = entry.Athlete + ', ' + planFlagDay_(entry.Date);
-      if (cleared.indexOf(line) < 0) cleared.push(line);
-    });
-    if (!cleared.length) return false;
-    SpreadsheetApp.flush();
-    var hook = PropertiesService.getScriptProperties().getProperty(SLACK_WEBHOOK_PROP);
-    if (hook) {
-      UrlFetchApp.fetch(hook, {
-        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        payload: JSON.stringify({ text: ':white_check_mark: Plan check cleared (later entries made the workout complete, counted as Completed): ' + cleared.join('; ') + '.' })
-      });
-    }
-    return true;
+    var n = planCloseFlags_(ids, '', 'later entries made the day complete',
+      'Cleared: later entries made the workout complete, counted as Completed.',
+      ':white_check_mark: Plan check cleared (later entries made the workout complete, counted as Completed): ');
+    return n > 0;
   } catch (err) {
     logChange_({ Who: 'plan check', Tab: TABS.ENTRIES, Note: 'CLEAR FLAGS ERROR: ' + err.message });
     return true;
   }
+}
+
+/**
+ * Closes flags no coach answered within 7 days of the alert (planAutoCloseIds_): Review status "Reviewed, Full" (kept
+ * Completed), a Change log line "no coach answer in 7 days, kept Completed" (Who = Plan check), and the Slack alert
+ * rewritten without buttons (David, 2026-12-02). The caller holds the script lock. Never throws.
+ */
+function closeUnansweredFlags_(data) {
+  try {
+    var ids = planAutoCloseIds_(data.entries, planAlertRecords_(), Date.now());
+    return planCloseFlags_(ids, PLAN_FLAG_REVIEWED, 'no coach answer in 7 days, kept Completed',
+      'Closed: kept Completed (no answer in 7 days).',
+      ':white_check_mark: Plan check closed with no coach answer in 7 days, kept Completed: ') > 0;
+  } catch (err) {
+    logChange_({ Who: 'plan check', Tab: TABS.ENTRIES, Note: 'CLOSE FLAGS ERROR: ' + err.message });
+    return true;
+  }
+}
+
+/**
+ * Ends flags on these entries: each still Full and Auto Modified gets `review` as its Review status (Change log note
+ * `note`); each alert they belong to is rewritten in place with `line` and no buttons. Entries whose alert can't be
+ * edited (a webhook post, a "Not logged" summary, an alert from before 2026-12-02) are listed in one short note that
+ * starts with `summary`. Returns how many entries changed.
+ */
+function planCloseFlags_(ids, review, note, line, summary) {
+  if (!ids.length) return 0;
+  var props = PropertiesService.getScriptProperties();
+  var records = planAlertRecords_(props);
+  var byEntry = planAlertByEntry_(records);
+  var edit = {}, listed = [], n = 0;
+  ids.forEach(function (id) {
+    var entry = entryRowById_(id);
+    if (!entry || String(entry.Status) !== 'Full' || String(entry['Review status'] || '').trim() !== PLAN_FLAG_AUTO) return;
+    writeEntryCells_(entry, { 'Review status': review }, 'Plan check', note);
+    n++;
+    var found = byEntry[id];
+    if (found && found.rec.ts && !found.rec.batch) { edit[found.key] = found.rec; return; }
+    var who = entry.Athlete + ', ' + planFlagDay_(entry.Date);
+    if (listed.indexOf(who) < 0) listed.push(who);
+  });
+  if (!n) return 0;
+  SpreadsheetApp.flush();
+  Object.keys(edit).forEach(function (k) {
+    var rec = edit[k];
+    if (planSlackSend_(planClosedMessage_(rec, line), rec.ts).ok) {
+      rec.closed = true;
+      props.setProperty(k, JSON.stringify(rec));
+    } else {
+      var who = String(rec.head || '').replace(/^Plan check: /, '').split('. ')[0];
+      if (listed.indexOf(who) < 0) listed.push(who);
+    }
+  });
+  if (listed.length) planSlackSend_({ text: summary + listed.join('; ') + '.' }, '', true);
+  return n;
+}
+
+/** Every alert record: key -> record. */
+function planAlertRecords_(props) {
+  var all = (props || PropertiesService.getScriptProperties()).getProperties();
+  var out = {};
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf(PLAN_ALERT_PREFIX) !== 0) return;
+    try { out[k] = JSON.parse(all[k]); } catch (err) { /* a bad record is dropped by the next prune */ out[k] = {}; }
+  });
+  return out;
+}
+
+/**
+ * Posts a message to #ergbot-coaches, or rewrites the one at `ts`, through the site's ErgBot app (/api/coach-alert, the
+ * feed key; the bot token stays in Netlify). A new post falls back to the alert webhook, which cannot be edited later
+ * (ts ''). `plain` skips the app and uses the webhook (one-off notes). { ok, ts, channel }.
+ */
+var planSiteUrl_ = '';   // read once per run
+function planSlackSend_(msg, ts, plain) {
+  var props = PropertiesService.getScriptProperties();
+  var key = props.getProperty(FEED_KEY_PROP);
+  if (!plain && key) {
+    try {
+      planSiteUrl_ = planSiteUrl_ || String(getSettings()['site.url'] || 'https://whitmanrowingcentral.netlify.app').replace(/\/+$/, '');
+      var site = planSiteUrl_;
+      var res = UrlFetchApp.fetch(site + '/api/coach-alert', {
+        method: 'post', contentType: 'text/plain', muteHttpExceptions: true,
+        payload: JSON.stringify({ key: key, ts: ts || '', text: msg.text, blocks: msg.blocks || null })
+      });
+      var body = JSON.parse(res.getContentText());
+      if (body && body.ok) return { ok: true, ts: String(body.ts || ''), channel: String(body.channel || '') };
+    } catch (err) {
+      // fall through to the webhook
+    }
+  }
+  if (ts) return { ok: false };   // an edit needs the app
+  var hook = props.getProperty(SLACK_WEBHOOK_PROP);
+  if (!hook) return { ok: !key, ts: '' };   // nothing set up at all: entries are still marked (the site shows why)
+  var r = UrlFetchApp.fetch(hook, { method: 'post', contentType: 'application/json', payload: JSON.stringify(msg), muteHttpExceptions: true });
+  return { ok: r.getResponseCode() === 200, ts: '' };
 }
 
 /**
@@ -672,38 +874,54 @@ function planFlagsAfterSave_(entry, squads) {
 }
 
 /**
- * Posts each item to the coach channel and marks its entries Modified (Review status "Auto Modified").
- * The caller holds the script lock. With no webhook the entries are still marked (the site shows why).
+ * Sends the plan check's alerts: one #ergbot-coaches message per athlete and day (David, 2026-12-02). A day with no
+ * alert yet gets a new post (three or more "Not logged" days become one summary); a day whose alert now says something
+ * else (a later entry, a new reason) has its message rewritten in place, marked "(updated)"; an unchanged day is left
+ * alone. Entries still blank get Review status "Auto Modified" (they stay Completed). The caller holds the script lock.
  * A failed post stops here and is retried at the next sweep. Returns the Entry IDs marked.
  */
 function runPlanFlags_(findItems) {
   var props = PropertiesService.getScriptProperties();
-  var hook = props.getProperty(SLACK_WEBHOOK_PROP);
-  var posted = [];
-  try { posted = JSON.parse(props.getProperty(PLAN_FLAGS_POSTED_PROP) || '[]'); } catch (err) { posted = []; }
-  var items = planBatchItems(findItems(posted));
-  if (!items.length) return [];
-  var sheetUrl = ss_().getUrl() + '#gid=' + tab_(TABS.ENTRIES).getSheetId();
+  var records = planAlertRecords_(props);
+  var now = Date.now();
+  // Days already alerted are judged again every time; planAlertSort_ decides what changed.
+  var sorted = planAlertSort_(findItems([]), records);
+  sorted.adopt.forEach(function (it) {   // flagged before 2026-12-02: its webhook alert can't be edited, but it is not posted twice
+    props.setProperty(planAlertKey_(it.athleteId, it.day), JSON.stringify({
+      ts: '', ch: '', sig: planAlertSig_(it), at: now, head: planAlertHead_(it), ids: it.entryIds, batch: false, legacy: true
+    }));
+  });
+  var sends = planBatchItems(sorted.fresh).map(function (it) { return { item: it, rec: null }; })
+    .concat(sorted.changed.map(function (c) { return { item: c.item, rec: c.rec }; }));
   var marked = [];
-  for (var i = 0; i < items.length; i++) {
-    if (hook) {
-      var res = UrlFetchApp.fetch(hook, {
-        method: 'post', contentType: 'application/json',
-        payload: JSON.stringify(planFlagMessage(items[i], sheetUrl)), muteHttpExceptions: true
+  if (sends.length) {
+    var sheetUrl = ss_().getUrl() + '#gid=' + tab_(TABS.ENTRIES).getSheetId();
+    for (var i = 0; i < sends.length; i++) {
+      var it = sends[i].item, rec = sends[i].rec;
+      var msg = planFlagMessage(it, sheetUrl, !!rec);
+      // A batch summary covers other athletes, so a changed day gets its own message instead of rewriting it.
+      var editTs = rec && rec.ts && !rec.batch ? rec.ts : '';
+      var res = planSlackSend_(msg, editTs);
+      if (!res.ok && editTs) res = planSlackSend_(msg, '');   // the old message is gone: post again
+      if (!res.ok) break;   // retried at the next sweep
+      var members = it.members || [{ athleteId: it.athleteId, day: it.day, ids: it.entryIds, sig: planAlertSig_(it) }];
+      members.forEach(function (m) {
+        props.setProperty(planAlertKey_(m.athleteId, m.day), JSON.stringify({
+          ts: res.ts || '', ch: res.channel || '', sig: m.sig, at: rec && rec.at ? rec.at : now,
+          head: planAlertHead_(it), ids: m.ids, batch: !!it.members, legacy: !!(rec && rec.legacy)
+        }));
       });
-      if (res.getResponseCode() !== 200) break;   // retried at the next sweep
+      it.entryIds.forEach(function (id) {
+        var entry = entryRowById_(id);
+        var set = planFlagAutoSet_(entry, (it.missedIds || []).indexOf(id) >= 0);
+        if (!set) return;
+        writeEntryCells_(entry, set, 'Plan check', 'not the planned workout: ' + it.flag);
+        marked.push(id);
+      });
     }
-    items[i].entryIds.forEach(function (id) {
-      posted.push(id);
-      var entry = entryRowById_(id);
-      var set = planFlagAutoSet_(entry, (items[i].missedIds || []).indexOf(id) >= 0);
-      if (!set) return;
-      writeEntryCells_(entry, set, 'Plan check', 'not the planned workout: ' + items[i].flag);
-      marked.push(id);
-    });
+    SpreadsheetApp.flush();
   }
-  props.setProperty(PLAN_FLAGS_POSTED_PROP, JSON.stringify(posted.slice(-300)));
-  SpreadsheetApp.flush();
+  planAlertStale_(records, now).forEach(function (k) { props.deleteProperty(k); });
   return marked;
 }
 

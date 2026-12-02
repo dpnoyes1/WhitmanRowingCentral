@@ -476,7 +476,10 @@ function plannedBest(entry, athleteSquad, schedule, workouts, intervals, taken) 
     try { pieces = workoutPieces(workouts || [], rows[i]['Workout ID']); } catch (err) { continue; }
     if (!pieces.length) continue;
     var c = { row: rows[i], pieces: pieces };
-    if (checkAgainstPlan(ivs, pieces, {}, {}, entry.Activity).matches) {
+    // A run and an erg are never the same workout, even when the minutes match (Leni, 2026-12-02: a 15:00 BikeErg took the 15:00 Run slot).
+    // RowErg and BikeErg still swap freely (rotation rule), so only the run / not-run split counts.
+    var runKind = String(entry.Activity || '') === 'Run' === pieces.every(function (p) { return p.activity === 'Run'; });
+    if (runKind && checkAgainstPlan(ivs, pieces, {}, {}, entry.Activity).matches) {
       c.exact = true;
       if (!isTaken(rows[i])) return result(c, rows.length > 1);
       if (!exact) exact = c;

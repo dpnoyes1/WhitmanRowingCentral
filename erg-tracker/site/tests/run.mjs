@@ -16,7 +16,7 @@ import { handleWorkouts, cleanWorkoutBody } from '../functions/workouts.mjs';
 import { handleLog } from '../functions/log.mjs';
 import { handleAttendanceMark } from '../functions/attendance-mark.mjs';
 import { handleLogMine } from '../functions/logmine.mjs';
-import { handleRunPhoto, fillFromRead } from '../functions/runphoto.mjs';
+import { handleRunPhoto, fillFromRead, suggestActivity } from '../functions/runphoto.mjs';
 import { estimateHrFromZones, parseHeartRate, RUN_PHOTO_CHECK, compareRun, parseSpelledTime, distanceMeters, normalizeRunRead, parsePace, readRunScreen } from '../lib/runscreen.mjs';
 import { NO_DISTANCE, autoClock, paceText, parseDuration, fmtMin } from '../public/logmine.mjs';
 import { parseNL, buildPieces, previewOf, fromPieces } from '../public/plan.mjs';
@@ -26,11 +26,13 @@ import { handleCoaches } from '../functions/coaches.mjs';
 import { handleAthletePasswords } from '../functions/athlete-passwords.mjs';
 import { handleLineupNames, cleanNames } from '../functions/lineup-names.mjs';
 import { handleHealth } from '../functions/health.mjs';
+import { handleCoachAlert } from '../functions/coach-alert.mjs';
 import { handleSlackAction } from '../functions/slack-background.mjs';
 import { handleSlack } from '../functions/slack.mjs';
 import { callSheet as callSheetBusyTest } from '../lib/slack.mjs';
 import { handlePhotoEvent, handlePhotoButton, benchmarkShape, resolveName, namesInText } from '../lib/slackphoto.mjs';
 import * as SL from '../lib/slacklog.mjs';
+import { practiceOn } from '../lib/slackrun.mjs';
 import * as SLB from '../lib/slacklogbook.mjs';
 import { createHmac } from 'node:crypto';
 import * as C2 from '../lib/concept2.mjs';
@@ -1250,6 +1252,26 @@ test('coach password: spaces at the ends never lock a coach out; any coach can r
   clearFeedCache();
 });
 
+test('coach alert: feed key required, posts or rewrites in the coaches channel only (David, 2026-12-02)', async () => {
+  const env = (k) => ({ FEED_KEY: 'fake-key', SLACK_BOT_TOKEN: 'xoxb-fake', SLACK_COACH_CHANNEL: 'CFAKE' })[k];
+  const post = (body) => new Request('https://x/api/coach-alert', { method: 'POST', body: JSON.stringify(body) });
+  const calls = [];
+  const slack = async (url, opt) => { calls.push({ url, body: JSON.parse(opt.body) }); return new Response(JSON.stringify({ ok: true, ts: '111.222', channel: 'CFAKE' })); };
+  assert.strictEqual((await handleCoachAlert(post({ text: 'x' }), env, slack)).status, 401);
+  assert.strictEqual((await handleCoachAlert(post({ key: 'wrong', text: 'x' }), env, slack)).status, 401);
+  assert.strictEqual(calls.length, 0);
+  let b = await (await handleCoachAlert(post({ key: 'fake-key', text: 'Plan check: Fake One', blocks: [], channel: 'CELSEWHERE' }), env, slack)).json();
+  assert.deepStrictEqual(b, { ok: true, ts: '111.222', channel: 'CFAKE' });
+  assert.ok(/chat\.postMessage$/.test(calls[0].url) && calls[0].body.channel === 'CFAKE' && !('ts' in calls[0].body), 'a new post, always the coaches channel');
+  b = await (await handleCoachAlert(post({ key: 'fake-key', ts: '111.222', text: 'Plan check (updated)' }), env, slack)).json();
+  assert.ok(b.ok && /chat\.update$/.test(calls[1].url) && calls[1].body.ts === '111.222', 'a rewrite in place');
+  const failing = async () => new Response(JSON.stringify({ ok: false, error: 'message_not_found' }));
+  const res = await handleCoachAlert(post({ key: 'fake-key', ts: '1.2', text: 'x' }), env, failing);
+  assert.strictEqual(res.status, 502);
+  assert.strictEqual((await res.json()).error, 'message_not_found');
+  assert.strictEqual((await handleCoachAlert(post({ key: 'fake-key', text: 'x' }), (k) => (k === 'SLACK_COACH_CHANNEL' ? undefined : env(k)), slack)).status, 503);
+});
+
 test('health: key required, counts only, flags a broken feed or missing sign-in codes', async () => {
   const env = (k) => ({ FEED_KEY: 'fake-key', FEED_URL: 'https://script.example/exec' })[k];
   const post = (body) => new Request('https://x/api/health', { method: 'POST', body: JSON.stringify(body) });
@@ -1548,6 +1570,8 @@ test('run photo for Log activity: fills distance and time, athletes only, 404 wh
   assert.strictEqual(out.status, 'unread');
   assert.deepStrictEqual(fillFromRead({ meters: 5000, unit: 'km', movingS: 1500, flags: [] }), { dist: '5', unit: 'km', time: '25:00', hr: '', hrEstimated: false, flags: [], person: '', activity: '' });
   assert.strictEqual(fillFromRead({ meters: null, movingS: 2434, avgHr: 103, flags: [] }).hr, '103');
+  // Leni, 2026-12-02: a bike screenshot must point the form at Bike, not leave the default Run.
+  assert.deepStrictEqual(['Cycling', 'Indoor Ride', 'Spin', 'Pool Swim', 'Stair Climber', 'Elliptical', 'Run', 'Treadmill', 'Walk', '', null].map(suggestActivity), ['Bike', 'Bike', 'Bike', 'Swim', 'Stair stepper', 'Elliptical', '', '', '', '', '']);
 });
 
 test('run photo average heart rate: Garmin and Strava examples (fake values), max/blank/odd text dropped', () => {
@@ -1614,6 +1638,7 @@ test('slack run screenshot: athlete sends it, card saves through site-log', asyn
   const card = w.dms()[0];
   assert.ok(/For Olivia Fake/.test(card.text) && /3\.1 mi/.test(card.text) && /25:30/.test(card.text), card.text);
   assert.deepStrictEqual(card.blocks[1].elements.map((b) => b.action_id), ['photo_run_oyo', 'photo_run_practice', 'photo_cancel']);
+  assert.deepStrictEqual(card.blocks[1].elements.map((b) => b.style), ['primary', undefined, undefined], 'no practice today: "on my own" is the blue button');
   const token = card.blocks[1].elements[0].value;
   out = await handlePhotoButton(press('photo_run_practice', token), env, w.deps);
   assert.strictEqual(out.status, 'ok');
@@ -1623,6 +1648,15 @@ test('slack run screenshot: athlete sends it, card saves through site-log', asyn
   assert.strictEqual('hr' in save.form, false, 'no HR on the screen: none sent');
   assert.ok(!/heart rate/.test(card.text));
   assert.strictEqual((await handlePhotoButton(press('photo_run_oyo', token), env, w.deps)).status, 'gone', 'first press wins');
+  // practice day (David, 2026-12-02): "at practice" is the blue button
+  w = world([noErg, noErg, run]); w.deps.practiceDay = true;
+  await handlePhotoEvent(msg, env, w.deps);
+  assert.deepStrictEqual(w.dms()[0].blocks[1].elements.map((b) => b.style), [undefined, 'primary', undefined]);
+  const A = { squad: 'Novice' };
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'Varsity' }] }, A, 'd'), false);
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'All' }] }, A, 'd'), true);
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'All', noWorkout: ['Novice'] }] }, A, 'd'), false);
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'All', canceled: true }] }, A, 'd'), false);
   // average heart rate on the screen (David, 2026-11-25): shown on the card and saved to Avg HR
   w = world([noErg, noErg, { ...run, avg_hr: '148' }]);
   await handlePhotoEvent(msg, env, w.deps);
@@ -1839,7 +1873,7 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   out = await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   assert.strictEqual(out.asked, 'date');
   const dq = w.dms().pop();
-  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_today,photo_date_other:' + dq.blocks[1].elements[0].value + ',photo_cancel', 'a date too old to trust offers today, a date picker (Other) and Cancel');
+  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_yesterday,photo_date_today,photo_date_other:' + dq.blocks[1].elements[0].value + ',photo_cancel', 'a date too old to trust offers yesterday, today, a date picker (Other) and Cancel');
   const dqTok = dq.blocks[1].elements[0].value;
   assert.strictEqual((await handlePhotoButton(press('photo_save', dqTok), env, w.deps)).status, 'asking_date', 'cannot save before the date is confirmed');
   assert.strictEqual((await handlePhotoEvent(textMsg('not a date'), env, w.deps)).status, 'bad_date');
@@ -1873,6 +1907,12 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const dq2 = w.dms().pop().blocks[1].elements[0].value;
   assert.strictEqual((await handlePhotoButton(press('photo_date_today', dq2), env, w.deps)).status, 'ok', 'Use today saves at once');
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-28');
+
+  w = world({ answers: [dated('Jan 01 2010')], names: ['Olivia Fake'] });
+  await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
+  const dq2y = w.dms().pop().blocks[1].elements[0].value;
+  assert.strictEqual((await handlePhotoButton(press('photo_date_yesterday', dq2y), env, w.deps)).status, 'ok', 'Use yesterday saves at once');
+  assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-27', 'yesterday is the day before today');
 
   // a copy that cannot be made never blocks the workout; Logbook already having it says so
   w = world({ copy: async () => { throw new Error('bad image'); } });

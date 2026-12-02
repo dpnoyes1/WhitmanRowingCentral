@@ -23,6 +23,17 @@ export function fillFromRead(read) {
   return out;
 }
 
+/** The Log activity choice the photo points to, or '' when it is a run or unclear (the form keeps its own pick). */
+export function suggestActivity(activity) {
+  const a = String(activity || '');
+  if (/run|treadmill|jog/i.test(a)) return '';
+  if (/bike|cycl|ride|spin/i.test(a)) return 'Bike';
+  if (/swim/i.test(a)) return 'Swim';
+  if (/stair/i.test(a)) return 'Stair stepper';
+  if (/ellip/i.test(a)) return 'Elliptical';
+  return '';
+}
+
 export async function handleRunPhoto(req, envFn, deps = {}) {
   if (!(deps.enabled ?? RUN_PHOTO_CHECK)) return json({ error: 'Not found' }, 404);
   const who = await liveSession(envFn, req, deps);
@@ -46,7 +57,7 @@ export async function handleRunPhoto(req, envFn, deps = {}) {
   if (!out.ok) { console.error('run photo read failed:', out.reason); return json({ status: 'unread' }); }
   const fill = fillFromRead(out.read);
   if (!fill.dist && !fill.time && !fill.hr) return json({ status: 'unread', flags: fill.flags });
-  return json({ status: 'read', ...fill });
+  return json({ status: 'read', ...fill, suggest: suggestActivity(fill.activity) });
 }
 
 export default (req) => handleRunPhoto(req, env);
