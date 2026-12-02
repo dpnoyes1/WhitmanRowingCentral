@@ -835,7 +835,7 @@ test('not logged by day: None vs Partial, attendance rule, Out and warm-up skipp
   const d = notLoggedView(f, day).today;
   assert.ok(d.planned);
   const p = d.partial.find((r) => r.id === v1.id);
-  assert.deepStrictEqual([p.done, p.missing], [['Ergs'], ['Sprints']], 'Partial names what is missing; warm-up not counted');
+  assert.deepStrictEqual([p.done, p.missing], [['Ergs'], ['Warm up', 'Sprints']], 'Partial names what is missing; a warm-up counts');
   assert.ok(d.none.some((r) => r.id === v2.id), 'nothing logged = None');
   assert.ok(![...d.none, ...d.partial].some((r) => r.id === v3.id), 'Out is not flagged');
   assert.ok(d.none.some((r) => r.id === nov.id), 'a Novice follows the Varsity workout when there is no Novice one');

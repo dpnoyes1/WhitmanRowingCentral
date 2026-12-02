@@ -504,7 +504,7 @@ export function notLoggedView(feed, today) {
  * One day's flags for the Not Logged card (David, 2026-12-02). Only rowers with a published workout for that day count
  * (the attendance rule; a Novice follows the Varsity workout when none is set for Novice). None = nothing logged for any
  * of the day's workouts; Partial = some of them logged, with the missing ones named. A warm-up or cool-down planned
- * as its own workout is not counted. Out for the day = not flagged.
+ * as its own workout counts like any other (David, 2026-12-02). Out for the day = not flagged.
  */
 function dayNotLogged(feed, day) {
   const plan = (feed.weeks || []).find((w) => w.weekStart === weekStart(day)) || { sessions: [] };
@@ -513,7 +513,7 @@ function dayNotLogged(feed, day) {
   if (!daySessions.length) return out;
   const away = new Set(feed.entries.filter((e) => e.date === day && e.status === 'Out').map((e) => e.athleteId));
   activeRowers(feed).filter((a) => !away.has(a.id)).sort((x, y) => x.name.localeCompare(y.name)).forEach((a) => {
-    const mine = daySessions.filter((s) => inSquadDay(s, a.squad, plan.sessions) && !WARM_COOL.test(s.workout || ''));
+    const mine = daySessions.filter((s) => inSquadDay(s, a.squad, plan.sessions));
     if (!mine.length) return;
     const has = (s) => (s.results || []).some((r) => r.athleteId === a.id);
     const done = mine.filter(has), missing = mine.filter((s) => !has(s));
