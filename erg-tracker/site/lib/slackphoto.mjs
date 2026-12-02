@@ -128,15 +128,19 @@ export const dateLabel = (iso) => { const [y, m, d] = iso.split('-').map(Number)
 const cardIntro = (card) => `*For ${card.athlete}:* ${card.summary}, ${dateLabel(card.date)}.`;
 const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 
+const PHOTO_DATE_OTHER = 'photo_date_other:';
+
 /** The date question: the screen's date is far from today (a dead battery resets the monitor clock). */
 export function dateBlocks(text, token, card) {
   const btn = (id, label, style) => ({ type: 'button', action_id: id, value: token, text: { type: 'plain_text', text: label }, ...(style ? { style } : {}) });
   const els = [];
   if (card.dateAsk && card.dateAsk.shown) els.push(btn('photo_date_screen', `Use ${dateLabel(card.dateAsk.shown)}`));
-  els.push(btn('photo_date_today', `Use today (${dateLabel(card.today)})`, 'primary'), btn('photo_cancel', 'Cancel'));
+  // "Other" (David, 2026-12-02): a Slack date picker for any date. A picker has no value field, so the token rides in the action id.
+  els.push(btn('photo_date_today', `Use today (${dateLabel(card.today)})`, 'primary'),
+    { type: 'datepicker', action_id: PHOTO_DATE_OTHER + token, placeholder: { type: 'plain_text', text: 'Other date' } }, btn('photo_cancel', 'Cancel'));
   return [{ type: 'section', text: { type: 'mrkdwn', text } }, { type: 'actions', elements: els }];
 }
-const dateQuestion = (card) => `*For ${card.athlete}:* ${card.summary}.\nThe date on the erg screen is *${card.dateAsk.screen}*, which is far from today. Monitor clocks reset when the batteries change. Tap the right date${card.multi ? '' : ', or reply with it (for example 11/3/2026)'}.`;
+const dateQuestion = (card) => `*For ${card.athlete}:* ${card.summary}.\nThe date on the erg screen is *${card.dateAsk.screen}*, which is far from today. Monitor clocks reset when the batteries change. Tap the right date, pick Other to choose any date${card.multi ? '' : ', or reply with it (for example 11/3/2026)'}.`;
 
 /** What comes next on a card whose date is settled: the test question or Save. */
 function nextBlocks(card, token) {
@@ -408,8 +412,9 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
   const fetchImpl = deps.fetchImpl || fetch;
   const store = deps.store || await defaultStore();
   const action = payload.actions[0];
-  const id = action.action_id;
-  const token = action.value;
+  const other = typeof action.action_id === 'string' && action.action_id.startsWith(PHOTO_DATE_OTHER);   // the "Other" date picker
+  const id = other ? 'photo_date_other' : action.action_id;
+  const token = other ? action.action_id.slice(PHOTO_DATE_OTHER.length) : action.value;
   const text = (payload.message && payload.message.text) || 'Erg photo';
   const replace = (line, blocks) => ({ replace_original: true, text: `${text}\n${line}`, blocks: blocks || [
     { type: 'section', text: { type: 'mrkdwn', text } }, { type: 'context', elements: [{ type: 'mrkdwn', text: line }] }] });
@@ -443,6 +448,18 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     await store.delete('datewait:' + payload.user.id);
     await sendReply(envFn, fetchImpl, payload, replace(':x: Cancelled, nothing was saved.'));
     return { status: 'cancelled' };
+  }
+  if (id === 'photo_date_other') {
+    if (!card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('The date is already set.')); return { status: 'gone' }; }
+    const picked = String(action.selected_date || '');
+    if (!/^\d{4}-\d\d-\d\d$/.test(picked)) return { ignored: 'no date' };
+    if (picked > card.today) { await sendReply(envFn, fetchImpl, payload, note('That date is in the future. Pick today or an earlier date.')); return { status: 'future_date' }; }
+    const done = { ...card, date: picked, dateAsk: null };
+    await store.set('card:' + token, done);
+    await store.delete('datewait:' + payload.user.id);
+    const next = nextBlocks(done, token);
+    await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: next.text, blocks: next.blocks });
+    return { status: 'date_set', date: picked };
   }
   if (id === 'photo_date_screen' || id === 'photo_date_today') {
     if (!card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('The date is already set.')); return { status: 'gone' }; }

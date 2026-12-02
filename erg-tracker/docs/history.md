@@ -307,3 +307,7 @@ About 40 photo saves landed 6:36-6:59 PM on 12/1. Each held the Sheet-wide lock 
 ## 2026-12-01: Best Results columns match
 
 On the athlete page, This season and All time both show the result with its split and date underneath (the season column had no date and the all-time column no split). An imported result shows its school year instead of the placeholder date. Spacing checked on phone (390) and desktop (1280); no sideways scroll.
+
+## 2026-12-02: Other date on the odd-date question
+
+A monitor clock reset by a battery change showed Feb 02 2022 and the athlete could only pick the screen date or today. The question now has an "Other" Slack date picker (any date up to today; a future date is refused). The picker has no value field, so the card token rides in the action id (`photo_date_other:<token>`).

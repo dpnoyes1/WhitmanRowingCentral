@@ -1817,7 +1817,7 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   out = await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   assert.strictEqual(out.asked, 'date');
   const dq = w.dms().pop();
-  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_today,photo_cancel', 'a date too old to trust only offers today');
+  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_today,photo_date_other:' + dq.blocks[1].elements[0].value + ',photo_cancel', 'a date too old to trust offers today, a date picker (Other) and Cancel');
   const dqTok = dq.blocks[1].elements[0].value;
   assert.strictEqual((await handlePhotoButton(press('photo_save', dqTok), env, w.deps)).status, 'asking_date', 'cannot save before the date is confirmed');
   assert.strictEqual((await handlePhotoEvent(textMsg('not a date'), env, w.deps)).status, 'bad_date');
@@ -1825,6 +1825,21 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   assert.ok(/Oct 3, 2026/.test(w.dms().pop().text), 'a typed date is used for the card');
   await handlePhotoButton(press('photo_save', dqTok), env, w.deps);
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-03');
+  // Other: a date picker for any date up to today (David, 2026-12-02). The token rides in the action id.
+  w = world({ answers: [dated('Feb 02 2022')], names: ['Olivia Fake'] });
+  await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
+  const dqo = w.dms().pop();
+  assert.ok(/pick Other/.test(dqo.text));
+  const picker = dqo.blocks[1].elements.find((e) => e.type === 'datepicker');
+  assert.ok(picker && picker.action_id.startsWith('photo_date_other:'));
+  const otherPress = (date) => ({ ...press('x', ''), actions: [{ action_id: picker.action_id, selected_date: date }] });
+  assert.strictEqual((await handlePhotoButton(otherPress('2026-10-29'), env, w.deps)).status, 'future_date', 'a future date is refused');
+  assert.strictEqual((await handlePhotoButton({ ...otherPress('2026-10-29'), user: { id: 'UC2', name: 'x' } }, env, w.deps)).status, 'not_owner');
+  assert.strictEqual((await handlePhotoButton(otherPress('2026-02-19'), env, w.deps)).date, '2026-02-19');
+  assert.ok(/Feb 19, 2026/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text), 'the card shows the picked date');
+  await handlePhotoButton(press('photo_save', picker.action_id.slice('photo_date_other:'.length)), env, w.deps);
+  assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-02-19');
+  assert.strictEqual((await handlePhotoButton(otherPress('2026-02-20'), env, w.deps)).status, 'gone', 'the picker works once');
   w = world({ answers: [dated('Mar 05 2025')], names: ['Olivia Fake'] });
   await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   const dq3 = w.dms().pop();
