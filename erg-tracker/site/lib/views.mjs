@@ -166,7 +166,7 @@ export function athleteView(feed, id, today) {
     zones: roundZones(zoneMinutes(mine, addDays(monday, -7 * (ZONE_WEEKS - 1)), today)),
     bests: TESTS.filter((t) => pbs[t]).map((t) => ({
       test: t, count: pbs[t].count,
-      season: pbs[t].season && { ...testRow(pbs[t].season), id: pbs[t].season.id }, allTime: { ...testRow(pbs[t].allTime), id: pbs[t].allTime.id },
+      season: pbs[t].season && { ...bestRow(pbs[t].season, feed.settings.schoolYearStart), id: pbs[t].season.id }, allTime: { ...bestRow(pbs[t].allTime, feed.settings.schoolYearStart), id: pbs[t].allTime.id },
       rank: teamRank(t, id, feed.benchmarks, activeIds)
     })),
     tests,
@@ -395,6 +395,11 @@ export function missedNotMadeUp(record, today, makeupWindowDays) {
   return { count: missed.length, open, overdue: missed.length - open, flag: missed.length >= MISSED_FLAG_AT };
 }
 
+// A best on the athlete page: an imported result carries a placeholder date, so it shows its school year instead (David, 2026-12-01).
+function bestRow(b, st) {
+  return { ...testRow(b), dateApprox: !!b.dateApprox, schoolYear: schoolYearLabel(b.date, st) };
+}
+
 function testRow(b) {
   return { date: b.date, test: b.test, timeS: b.timeS, meters: b.meters, avgRate: b.avgRate, valid: b.valid, result: resultValue(b) };
 }
@@ -497,7 +502,31 @@ export function notLoggedView(feed, today) {
   const monday = weekStart(today);
   const logged = new Set(feed.entries.filter((e) => e.date >= monday && e.date <= today && e.status !== 'Out').map((e) => e.athleteId));
   const rowers = activeRowers(feed).filter((a) => !logged.has(a.id)).map((a) => ({ id: a.id, name: a.name, squad: a.squad }));
-  return { weekStart: monday, rowers };
+  return { weekStart: monday, rowers, today: dayNotLogged(feed, today), yesterday: dayNotLogged(feed, addDays(today, -1)) };
+}
+
+/**
+ * One day's flags for the Not Logged card (David, 2026-12-02). Only rowers with a published workout for that day count
+ * (the attendance rule; a Novice follows the Varsity workout when none is set for Novice). None = nothing logged for any
+ * of the day's workouts; Partial = some of them logged, with the missing ones named. A warm-up or cool-down planned
+ * as its own workout counts like any other (David, 2026-12-02). Out for the day = not flagged.
+ */
+function dayNotLogged(feed, day) {
+  const plan = (feed.weeks || []).find((w) => w.weekStart === weekStart(day)) || { sessions: [] };
+  const daySessions = plan.sessions.filter((s) => s.day === day);
+  const out = { date: day, planned: daySessions.length > 0, none: [], partial: [] };
+  if (!daySessions.length) return out;
+  const away = new Set(feed.entries.filter((e) => e.date === day && e.status === 'Out').map((e) => e.athleteId));
+  activeRowers(feed).filter((a) => !away.has(a.id)).sort((x, y) => x.name.localeCompare(y.name)).forEach((a) => {
+    const mine = daySessions.filter((s) => inSquadDay(s, a.squad, plan.sessions));
+    if (!mine.length) return;
+    const has = (s) => (s.results || []).some((r) => r.athleteId === a.id);
+    const done = mine.filter(has), missing = mine.filter((s) => !has(s));
+    if (!missing.length) return;
+    const row = { id: a.id, name: a.name, squad: a.squad, planned: mine.length, done: done.map((s) => s.workout), missing: missing.map((s) => s.workout) };
+    (done.length ? out.partial : out.none).push(row);
+  });
+  return out;
 }
 
 export function teamSplitsView(feed, today) {

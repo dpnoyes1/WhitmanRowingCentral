@@ -34,9 +34,16 @@ export function parseDuration(t) {
 
 const clock = (sec) => `${Math.floor(sec / 3600) ? Math.floor(sec / 3600) + ':' : ''}${String(Math.floor(sec % 3600 / 60)).padStart(Math.floor(sec / 3600) ? 2 : 1, '0')}:${String(sec % 60).padStart(2, '0')}.0`;
 
+/** Minutes as "1h 05m" or "42m". Rounds first so 359.6 reads "6h 00m", never "5h 60m". */
+export const fmtMin = (m) => {
+  if (m === null || m === undefined) return '–';
+  const t = Math.round(m), h = Math.floor(t / 60), r = t % 60;
+  return h ? `${h}h ${String(r).padStart(2, '0')}m` : `${r}m`;
+};
+
 export function openLogMine(ctx) {
   const { app, esc, fmtDay, signedOut } = ctx;
-  const days = Array.from({ length: 8 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); return d.toLocaleDateString('en-CA'); });
+  const days = Array.from({ length: 15 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); return d.toLocaleDateString('en-CA'); });
   const rid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const S = { activity: 'Run', what: '', date: days[0], type: 'oyo', dist: '', unit: 'mi', time: '', hr: '', note: '', photo: '', photoName: '', msg: '', err: '', busy: false, rid: rid(), done: null };
   const meters = () => { const n = Number(String(S.dist).replace(',', '.')); return n > 0 ? Math.round(n * UNITS[S.unit][1]) : 0; };

@@ -1028,3 +1028,9 @@ th.wtd[data-tip] { text-decoration: underline dotted; text-underline-offset: 3px
 .toggles .seg button { min-height: 40px; }
 .min-row .pill { min-width: 64px; text-align: center; }
 @media (max-width: 560px) { .toggles { display: grid; grid-template-columns: 1.25fr 1fr; } .toggles .seg { display: flex; } .toggles .seg button { flex: 1; white-space: nowrap; padding-left: 8px; padding-right: 8px; } }
+
+/* Not Logged Yet card: Partial rows with what is missing, then the None names. */
+.nl-h { font-size: 1rem; margin: 14px 0 6px; }
+.nl-list { list-style: none; margin: 0; padding: 0; }
+.nl-list li { padding: 6px 0; border-top: 1px solid var(--border); }
+.nl-list li:first-child { border-top: 0; }

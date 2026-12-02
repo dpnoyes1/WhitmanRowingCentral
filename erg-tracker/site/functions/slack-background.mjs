@@ -19,7 +19,7 @@ async function handleLogSubmission(payload, envFn, fetchImpl) {
   try {
     result = await callSheet(envFn, fetchImpl, {
       action: 'slack-log', slackUserId: payload.user.id, slackName: payload.user.name || payload.user.username || payload.user.id, viewId: payload.view.id, form
-    });
+    }, { retries: 4, delayMs: 5000 });
   } catch (err) {
     result = { status: 'error', error: err.message };
   }

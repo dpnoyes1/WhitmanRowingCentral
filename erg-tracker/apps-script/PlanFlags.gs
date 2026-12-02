@@ -27,8 +27,10 @@ var PLAN_FLAG_MISSED = 'Reviewed, Missed';
  * day was not logged (checked once the day is over; warm-ups and cool-downs and draft sessions don't count).
  * `inp` has schedule, workouts, benchmarks, settings. `squads` maps Athlete ID to squad. `posted` lists
  * Entry IDs already sent. Entries whose plan can't be read are skipped (the Plan check report shows those).
+ * `settled` (optional object) is filled with the Entry IDs of workouts that were judged for good (day over, not held
+ * for later entries): planStaleAutoFlags uses it to tell "fine now" from "not looked at".
  */
-function pendingPlanFlags(entries, intervals, squads, inp, today, posted) {
+function pendingPlanFlags(entries, intervals, squads, inp, today, posted, settled) {
   var from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - PLAN_FLAG_LOOKBACK_DAYS);
   var todayKey = dayKey_(today);
   var byEntry = {};
@@ -78,7 +80,7 @@ function pendingPlanFlags(entries, intervals, squads, inp, today, posted) {
   var out = [];
   order.forEach(function (key) {
     var g = groups[key];
-    Object.keys(g.work).forEach(function (wid) { planJudgeWorkout_(g, g.work[wid], inp, todayKey); });
+    Object.keys(g.work).forEach(function (wid) { planJudgeWorkout_(g, g.work[wid], inp, todayKey, today.getTime(), settled); });
     if (g.openPlan && !g.out && g.day < todayKey && g.openPlan.flaggable.length) {
       var res = planOpenResult_(planOpenCountedS_(g.openPlan.all, inp.settings), g.openPlan.wantS);
       var openFlag = res.met ? '' : planOpenFlagText_(res);
@@ -107,7 +109,7 @@ function pendingPlanFlags(entries, intervals, squads, inp, today, posted) {
       entryIds: hit.map(function (x) { return x.e['Entry ID']; }), entryId: hit[0].e['Entry ID'],
       missedIds: hit.filter(function (x) { return x.missed; }).map(function (x) { return x.e['Entry ID']; }),
       athlete: g.first.Athlete, date: hit[0].e.Date, sessionType: hit[0].e['Session type'], flag: reasons.join('. '),
-      detail: hit.map(function (x) { return planFlagDetail(x.e, byEntry[x.e['Entry ID']] || [], x.pieces); }).join('\n\n').slice(0, 2400)
+      detail: planFlagDetails_(hit, byEntry)
     });
   });
   return out;
@@ -142,17 +144,19 @@ function planFlagRow_(item, name, inp) {
  * workout that is merely unfinished (fewer pieces, a piece cut short) is held and judged after the day; a
  * different workout is flagged at once, as before. A warm-up or cool-down is never flagged. Pure.
  */
-function planJudgeWorkout_(g, w, inp, todayKey) {
+function planJudgeWorkout_(g, w, inp, todayKey, nowMs, settled) {
   var items = w.items.slice().sort(function (a, b) { return (a.t - b.t) || (a.i - b.i); });
   var openItems = items.filter(function (x) { return x.open; });
   if (!openItems.length) return;
+  // The same workout logged by two routes (a Logbook result and an ErgBot photo) counts once (David, 2026-12-02).
+  var counted = planDedupeItems_(items);
   var pooled = [], n = 0;
-  items.forEach(function (x) {
+  counted.forEach(function (x) {
     x.ivs.slice().sort(function (a, b) { return Number(a['Interval #']) - Number(b['Interval #']); }).forEach(function (iv) {
       var copy = Object.assign({}, iv); copy['Interval #'] = ++n; pooled.push(copy);
     });
   });
-  var first = items[0].e;
+  var first = counted[0].e;
   var c = checkAgainstPlan(pooled, w.best.pieces, planBasesFor_(inp, first['Athlete ID'], w.best.row.Date), inp.settings, first.Activity);
   var warmCool = isWarmCoolWorkout_(w.name);
   var flag = warmCool ? '' : planFlag(openItems[0].e, c);
@@ -168,11 +172,128 @@ function planJudgeWorkout_(g, w, inp, todayKey) {
   // machine, then 10:00 on another, read "2 intervals logged, plan has 1" and was flagged mid-practice).
   var lessWork = steady && planWorkFraction_(pooled, planned) < PLAN_SHAPE_FRACTION;
   var unfinished = !!c.short || (c.logged < c.planned && /intervals logged/.test(c.reason)) || lessWork;
-  if (flag && unfinished && g.day >= todayKey) flag = '';   // still today: the rest may come
+  var held = false;
+  if (flag && unfinished && g.day >= todayKey) { flag = ''; held = true; }   // still today: the rest may come
+  // The day is over but the athlete is still sending photos (Dec 1: the first of three photos was judged
+  // alone, 20 of 60 minutes, seconds before the other two arrived): wait until the last save is a few minutes old.
+  if (flag && unfinished && g.day < todayKey && nowMs) {
+    var lastMs = Math.max.apply(null, items.map(function (x) { return x.t || 0; }));
+    if (lastMs && nowMs - lastMs < PLAN_SETTLE_MS) { flag = ''; held = true; }
+  }
+  // Steady work done in fewer minutes than planned, in however many pieces, says how much was done (David, 2026-12-02:
+  // "2 intervals logged, plan has 1" was really 43:00 of 60:00).
+  if (flag && !c.short && lessWork) {
+    var total = planWorkTotalText_(pooled, planned);
+    if (total) flag = total;
+  }
   var missed = !!flag && !!c.notDone;
+  var also = items.filter(function (x) { return !x.open; });
   openItems.forEach(function (x) {
-    g.rows.push({ e: x.e, pieces: w.best.pieces, flag: missed ? flag + '; under half of the planned work' : flag, missed: missed, warmCool: warmCool });
+    g.rows.push({ e: x.e, pieces: w.best.pieces, flag: missed ? flag + '; under half of the planned work' : flag, missed: missed, warmCool: warmCool, also: also });
   });
+  if (settled && !held) items.forEach(function (x) { settled[x.e['Entry ID']] = true; });
+}
+
+/** After the day is over, wait this long after the athlete's last save before judging a short day (a burst of photos). */
+var PLAN_SETTLE_MS = 10 * 60 * 1000;
+
+/**
+ * "43:00 of 60:00 min logged" (a timed plan) or "5270 of 6000 m logged" (a distance plan): the work done against the work
+ * planned, pooled over every piece. '' when the plan mixes time and distance. Pure.
+ */
+function planWorkTotalText_(done, planned) {
+  if (!planned.length || !planned.every(function (p) { return p.workType === planned[0].workType; })) return '';
+  var time = planned[0].workType === 'Time';
+  var want = 0, got = 0;
+  planned.forEach(function (p) { want += (time ? p.workS : p.workM) || 0; });
+  done.forEach(function (iv) { got += Number(time ? iv['Work s'] : iv['Work m']) || 0; });
+  if (!(want > 0)) return '';
+  if (time) {
+    var fmt = function (s) { return formatTime(s).replace(/\.0$/, ''); };
+    return fmt(got) + ' of ' + fmt(want) + ' min logged';
+  }
+  return Math.round(got) + ' of ' + Math.round(want) + ' m logged';
+}
+
+/**
+ * Drops an entry that is a copy of another one logged by a different route (Dec 1: a 4x4 came from a Logbook
+ * result and an ErgBot photo, so the day read "7 intervals logged, plan has 4"). Entry x is a copy of y when their
+ * sources differ and x's pieces are the first pieces of y's, each within 0.5 s and 2 m (and the same split rows when both have them); the one with more pieces
+ * is kept (the earlier one when they tie). Pure.
+ */
+function planDedupeItems_(items) {
+  // The same pieces as photoSameReading_ (0.5 s and 2 m, never 2%): repeat pieces are close but they are different workouts.
+  var sorted = function (x) { return x.ivs.slice().sort(function (a, b) { return Number(a['Interval #']) - Number(b['Interval #']); }); };
+  var piece = function (iv) { return { workS: iv['Work s'], workM: iv['Work m'] }; };
+  var startsWith = function (a, b) {
+    if (!a.length || a.length > b.length) return false;
+    for (var k = 0; k < a.length; k++) if (!photoSamePiece_(piece(a[k]), piece(b[k]))) return false;
+    return true;
+  };
+  // Single pieces that both carry split rows (a Logbook result's splits, a photo's "Splits:" note) must agree.
+  var splitsAgree = function (x, y, a, b) {
+    if (a.length !== 1 || b.length !== 1) return true;
+    var xs = photoSplitPaces_(x.e), ys = photoSplitPaces_(y.e);
+    if (!xs || !ys) return true;
+    if (xs.length !== ys.length) return false;
+    for (var k = 0; k < xs.length; k++) if (Math.abs(xs[k] - ys[k]) > SAME_PIECE_S) return false;
+    return true;
+  };
+  var drop = {};
+  items.forEach(function (x, i) {
+    items.forEach(function (y, j) {
+      if (i === j || drop[i] || drop[j] || String(x.e.Source || '') === String(y.e.Source || '')) return;
+      var a = sorted(x), b = sorted(y);
+      if (!startsWith(a, b) || !splitsAgree(x, y, a, b)) return;
+      if (a.length < b.length || (a.length === b.length && j < i)) drop[i] = true;
+    });
+  });
+  return items.filter(function (x, i) { return !drop[i]; });
+}
+
+/**
+ * The detail text for one Slack item: each flagged entry, then the entries already reviewed that day for the same workout
+ * (David, 2026-12-02: only 2 of 4 pieces were listed, so "4 intervals logged" looked wrong). Pure.
+ */
+function planFlagDetails_(hit, byEntry) {
+  var ids = {};
+  hit.forEach(function (x) { ids[x.e['Entry ID']] = true; });
+  var filled = function (e) { return /left the last piece out/.test(String(e['Coach note'] || '')) ? '\n_One piece was added from the Logbook totals (Concept2 left it out of its list)._' : ''; };
+  var parts = hit.map(function (x) { return planFlagDetail(x.e, byEntry[x.e['Entry ID']] || [], x.pieces) + filled(x.e); });
+  var seen = {};
+  hit.forEach(function (x) {
+    (x.also || []).forEach(function (a) {
+      var id = a.e['Entry ID'];
+      if (ids[id] || seen[id]) return;
+      seen[id] = true;
+      parts.push('_Already reviewed:_\n' + planFlagDetail(a.e, byEntry[id] || [], x.pieces) + filled(a.e));
+    });
+  });
+  return parts.join('\n\n').slice(0, 2400);
+}
+
+/**
+ * Entries the plan check flagged ("Auto Modified", still Completed) whose day now judges fine: later entries were added,
+ * or a duplicate was dropped (Dec 1: 80 minutes against a 60 minute plan, flagged after the first photo).
+ * Returns the Entry IDs. Only Full entries the check itself flagged, and only a workout judged for good (the day is
+ * over and the athlete has stopped sending). Pure.
+ */
+function planStaleAutoFlags(entries, intervals, squads, inp, today) {
+  var autos = {};
+  var copy = entries.map(function (e) {
+    if (String(e['Review status'] || '').trim() === PLAN_FLAG_AUTO && String(e.Status) === 'Full') {
+      autos[e['Entry ID']] = true;
+      return Object.assign({}, e, { 'Review status': '' });
+    }
+    return e;
+  });
+  if (!Object.keys(autos).length) return [];
+  var settled = {};
+  var flagged = {};
+  pendingPlanFlags(copy, intervals, squads, inp, today, [], settled).forEach(function (it) {
+    it.entryIds.forEach(function (id) { flagged[id] = true; });
+  });
+  return Object.keys(autos).filter(function (id) { return settled[id] && !flagged[id]; });
 }
 
 /** "Open workout: 48 of 60 weighted minutes (80%)" for a day under its target. Pure. */
@@ -270,7 +391,9 @@ function planPoorFitReason_(closest, fraction) {
  */
 function planMainSetText_(v) {
   if (isDate_(v)) {
-    var h = v.getHours(), m = v.getMinutes(), sec = v.getSeconds(), two = function (n) { return (n < 10 ? '0' : '') + n; };
+    // A typed "30:00" is 30 hours: Sheets rolls it into the next day (1899-12-31 06:00), so add the days back.
+    var days = Math.round((Date.UTC(v.getFullYear(), v.getMonth(), v.getDate()) - Date.UTC(1899, 11, 30)) / 86400000);
+    var h = v.getHours() + 24 * Math.max(0, days), m = v.getMinutes(), sec = v.getSeconds(), two = function (n) { return (n < 10 ? '0' : '') + n; };
     return sec ? h + ':' + two(m) + ':' + two(sec) : two(h) + ':' + two(m);
   }
   return String(v === undefined || v === null ? '' : v);
@@ -423,12 +546,50 @@ function sweepPlanFlags() {
   try {
     var squads = {};
     readObjects_(TABS.ROSTER).forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
-    moveExtrasToOyo_(squads);
+    // One read of Entries, Intervals and Settings serves all three steps; they are read again only after a step wrote.
+    var data = { entries: readObjects_(TABS.ENTRIES), intervals: readObjects_(TABS.INTERVALS), inp: planInputs_() };
+    var reload = function () { data.entries = readObjects_(TABS.ENTRIES); data.intervals = readObjects_(TABS.INTERVALS); };
+    if (moveExtrasToOyo_(squads, data)) reload();
+    if (clearStaleAutoFlags_(squads, data)) reload();
     return runPlanFlags_(function (posted) {
-      return pendingPlanFlags(readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS), squads, planInputs_(), new Date(), posted);
+      return pendingPlanFlags(data.entries, data.intervals, squads, data.inp, new Date(), posted);
     });
   } finally {
     lock.releaseLock();
+  }
+}
+
+/**
+ * Takes the "Auto Modified" mark off entries whose day now judges fine (planStaleAutoFlags): a later photo, or a copy
+ * dropped, made the workout complete. The entry goes back to no Review status (Completed) with each change in the Change
+ * log (Who = Plan check), and one short note goes to the coach channel because the original alert still has its buttons.
+ * The caller holds the script lock. Never throws, so the flags still run.
+ */
+function clearStaleAutoFlags_(squads, data) {
+  try {
+    data = data || { entries: readObjects_(TABS.ENTRIES), intervals: readObjects_(TABS.INTERVALS), inp: planInputs_() };
+    var ids = planStaleAutoFlags(data.entries, data.intervals, squads, data.inp, new Date());
+    var cleared = [];
+    ids.forEach(function (id) {
+      var entry = entryRowById_(id);
+      if (!entry || String(entry.Status) !== 'Full' || String(entry['Review status'] || '').trim() !== PLAN_FLAG_AUTO) return;
+      writeEntryCells_(entry, { 'Review status': '' }, 'Plan check', 'later entries made the day complete');
+      var line = entry.Athlete + ', ' + planFlagDay_(entry.Date);
+      if (cleared.indexOf(line) < 0) cleared.push(line);
+    });
+    if (!cleared.length) return false;
+    SpreadsheetApp.flush();
+    var hook = PropertiesService.getScriptProperties().getProperty(SLACK_WEBHOOK_PROP);
+    if (hook) {
+      UrlFetchApp.fetch(hook, {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        payload: JSON.stringify({ text: ':white_check_mark: Plan check cleared (later entries made the workout complete, counted as Completed): ' + cleared.join('; ') + '.' })
+      });
+    }
+    return true;
+  } catch (err) {
+    logChange_({ Who: 'plan check', Tab: TABS.ENTRIES, Note: 'CLEAR FLAGS ERROR: ' + err.message });
+    return true;
   }
 }
 
@@ -437,9 +598,10 @@ function sweepPlanFlags() {
  * "Extra work, OYO", a Coach note, each change in the Change log (Who = Plan check). No Slack message (David,
  * 2026-11-21: quiet). The caller holds the script lock. Never throws, so the flags still run.
  */
-function moveExtrasToOyo_(squads) {
+function moveExtrasToOyo_(squads, data) {
   try {
-    var extras = planExtras(readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS), squads, planInputs_(), new Date());
+    data = data || { entries: readObjects_(TABS.ENTRIES), intervals: readObjects_(TABS.INTERVALS), inp: planInputs_() };
+    var extras = planExtras(data.entries, data.intervals, squads, data.inp, new Date());
     extras.forEach(function (x) {
       var entry = entryRowById_(x.entryId);
       if (!entry || String(entry['Session type']) !== 'Practice') return;
@@ -450,8 +612,10 @@ function moveExtrasToOyo_(squads) {
       }, 'Plan check', 'extra work at practice, counted as OYO');
     });
     if (extras.length) SpreadsheetApp.flush();
+    return extras.length > 0;
   } catch (err) {
     logChange_({ Who: 'plan check', Tab: TABS.ENTRIES, Note: 'EXTRA WORK CHECK ERROR: ' + err.message });
+    return true;
   }
 }
 
@@ -463,6 +627,20 @@ function moveExtrasToOyo_(squads) {
  */
 function athleteIncompleteMsgsOn_(settings) {
   return /^(on|yes|y|true)$/i.test(String((settings || {})['athlete.incomplete_msgs'] || '').trim());
+}
+
+/**
+ * planFlagsAfterSave_ for a caller that has already let go of the lock (slackSave_): takes the lock for the check and
+ * gives up after 10 s. The 15-minute sweep then finds the entry, so nothing is lost. Never throws.
+ */
+function planFlagsAfterSaveLocked_(entry, squads) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return false;
+  try {
+    return planFlagsAfterSave_(entry, squads);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**

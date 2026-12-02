@@ -1587,6 +1587,15 @@ test('slack /log: coach or own-Roster access, pieces box, modal values parse lik
   assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Kim Lee').status, 'not_yourself', 'cannot log for a teammate');
   assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UO2', '').status, 'not_allowed', 'inactive athlete');
   assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Old Athlete').status, 'not_yourself');
+  // a teammate named in the message and confirmed (David, 2026-12-02): only with forTeammate, only an active Roster name; Entered by = the sender
+  const tm = g.slackLogAccess_(roster, coaches, 'UJ1', ' kim  LEE ', true);
+  assert.deepStrictEqual([tm.status, tm.role, tm.athlete.Name, tm.by], ['ok', 'athlete', 'Kim Lee', 'Jane Smith']);
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Kim Lee', false).status, 'not_yourself', 'no flag, no teammate');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Old Athlete', true).status, 'unknown_name', 'inactive teammate');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Nobody Here', true).status, 'unknown_name');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UO2', 'Kim Lee', true).status, 'not_allowed', 'inactive sender still refused');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Jane Smith', true).by, undefined, 'her own name is just herself');
+  assert.strictEqual(g.slackFyiTarget_('teammate', { 'Slack member ID': 'UK3' }, 'UJ1'), 'UK3', 'the named teammate gets the FYI');
 
   // FYI DM target: only when a coach logged, a real Slack ID, not the coach herself
   assert.strictEqual(g.slackFyiTarget_('coach', { 'Slack member ID': ' UJ1 ' }, 'UC1'), 'UJ1');
@@ -1754,7 +1763,8 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
   assert.ok(g.HEADERS['Entries'].indexOf('Photo link') === g.HEADERS['Entries'].indexOf('Cooldown m') + 1, 'Photo link keeps its place');
   const mine = { athleteId: 'A001', date: '2026-10-28', workS: 480, workM: 2000 };
   const twin = (over) => g.photoSameWorkout_(mine, { ...mine, ...over });
-  assert.ok(twin({}) && twin({ workS: 482.3, workM: 2008 }), 'close totals match');
+  assert.ok(twin({}) && twin({ workS: 480.3, workM: 2001 }), 'the same reading (within 0.5 s and 2 m) matches');
+  assert.ok(!twin({ workS: 482.3, workM: 2008 }), 'close totals alone are a different piece, not a copy');
   assert.ok(!twin({ workM: 2060 }) && !twin({ workS: 490 }) && !twin({ date: '2026-10-27' }) && !twin({ athleteId: 'A002' }), 'different meters, time, day or athlete');
   assert.ok(!twin({ workM: 0 }) && !twin({ workM: '' }), 'blank totals never match');
   const row = (over) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A001', Date: new Date(2026, 9, 28), 'Work s': 480.4, 'Work m': 2000, Source: 'Logbook', 'Review status': '', 'Photo link': '', ...over });
@@ -1762,12 +1772,54 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
   assert.strictEqual(g.photoFindLogbookTwin_(mine, [row({ 'Entry ID': 'E2' }), row({ 'Entry ID': 'E3' })])['Entry ID'], 'E2');
   assert.strictEqual(g.photoFindSlackTwins_(mine, [row({ Source: 'Slack' })]).length, 0, 'a Slack entry with no photo is left alone');
   assert.strictEqual(g.photoFindSlackTwins_(mine, [row({ Source: 'Slack', 'Photo link': 'https://drive.google.com/file/d/xyz/view' }), row({ Source: 'Form', 'Photo link': 'x' })]).length, 1);
+  // a Logbook 20:00 piece and a photo of a different 20:00 piece within 1% both stay; a true copy (same splits) merges
+  const lb = (over) => row({ 'Entry ID': 'L1', 'Work s': 1200, 'Work m': 4255, ...over });
+  const ph = { athleteId: 'A001', date: '2026-10-28', workS: 1201, workM: 4252, pieces: [], splits: null };
+  assert.strictEqual(g.photoFindLogbookTwin_(ph, [lb({})], []), null, 'a different 20:00 piece is not the Logbook one');
+  assert.ok(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255 }, [lb({})], []), 'the same reading is');
+  const withSplits = lb({ 'Splits JSON': JSON.stringify([{ timeS: 600, distanceM: 2127 }, { timeS: 600, distanceM: 2128 }]) });
+  assert.ok(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255, splits: [141, 141] }, [withSplits], []), 'same splits merge');
+  assert.strictEqual(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255, splits: [130, 152] }, [withSplits], []), null, 'different splits stay apart');
   // the feed carries a yes/no, never the link
   const inputs = dummyFeedInputs();
   inputs.entries.slice(0, 2).forEach((e, i) => { e['Photo link'] = i ? '' : 'https://drive.google.com/file/d/SECRETFILEID123456/view'; });
   const feed = JSON.parse(JSON.stringify(g.siteFeed(inputs, new Date(2026, 9, 23, 12))));
   assert.ok(feed.entries.some((e) => e.hasPhoto === true) && feed.entries.some((e) => e.hasPhoto === false));
   assert.ok(!JSON.stringify(feed).includes('SECRETFILEID'), 'no Drive link in the feed');
+});
+
+test('photos: the same photo sent again within 30 minutes is not saved twice', () => {
+  const now = new Date(2026, 11, 1, 18, 45).getTime();
+  const mine = { athleteId: 'A901', workS: 300, workM: 1200, pieces: [], splits: null };
+  const row = (over) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A901', 'Submitted at': new Date(now - 5 * 60000), Date: new Date(2026, 11, 1), 'Work s': 300.2, 'Work m': 1201, Source: 'Slack', 'Review status': '', ...over });
+  const hit = (over, m, iv) => g.photoFindRecentResend_(m || mine, [row(over)], now, iv || []);
+  assert.ok(hit({}), 'same reading 5 minutes apart');
+  assert.ok(hit({ Date: new Date(2026, 10, 30) }), 'the chosen date is ignored');
+  assert.ok(hit({ 'Submitted at': new Date(now - 29 * 60000) }) && !hit({ 'Submitted at': new Date(now - 31 * 60000) }), '30 minute window');
+  assert.ok(!hit({ 'Submitted at': new Date(now + 60000) }), 'not a row from the future');
+  assert.ok(hit({ 'Submitted at': new Date(now - 60000).toISOString() }), 'text timestamps work');
+  assert.ok(!hit({ 'Work m': 1230 }) && !hit({ 'Work s': 310 }), 'different meters or time');
+  assert.ok(!hit({ 'Work s': 301.5, 'Work m': 1203 }), 'a repeat piece within 1% is a second piece, not a resend');
+  assert.ok(!hit({ 'Athlete ID': 'A902' }), 'another athlete');
+  assert.ok(!hit({ Source: 'Logbook' }) && !hit({ 'Review status': 'Rejected' }), 'only live Slack entries');
+  assert.ok(!hit({}, { ...mine, workM: 0 }), 'blank totals never match');
+  assert.strictEqual(g.photoFindRecentResend_(mine, [], now, []), null);
+  assert.strictEqual(g.PHOTO_RESEND_WINDOW_MS, 30 * 60000);
+  // two real 20:00 pieces within 1% sent a minute apart both save
+  const p1 = { athleteId: 'A901', workS: 1200, workM: 4255, pieces: [], splits: null };
+  const e1 = row({ 'Work s': 1200, 'Work m': 4255, 'Submitted at': new Date(now - 60000) });
+  assert.strictEqual(g.photoFindRecentResend_({ ...p1, workS: 1201, workM: 4252 }, [e1], now, []), null, '20:00 then 20:01 are different pieces');
+  assert.ok(g.photoFindRecentResend_(p1, [e1], now, []), 'the same 20:00 sent again is a resend');
+  // same splits: a copy; different splits: not
+  const sp = (n) => ({ 'Coach note': 'Splits: ' + n });
+  assert.ok(g.photoFindRecentResend_({ ...p1, splits: [120, 121] }, [{ ...e1, ...sp('2:00, 2:01') }], now, []), 'same splits are a copy');
+  assert.strictEqual(g.photoFindRecentResend_({ ...p1, splits: [118, 123] }, [{ ...e1, ...sp('2:00, 2:01') }], now, []), null, 'different splits are not a copy');
+  // piece rows must line up
+  const ivs = (a, b) => [{ 'Entry ID': 'E1', 'Interval #': 1, 'Work s': a, 'Work m': 1000 }, { 'Entry ID': 'E1', 'Interval #': 2, 'Work s': b, 'Work m': 1000 }];
+  const m2 = { athleteId: 'A901', workS: 480, workM: 2000, pieces: [{ workS: 240, workM: 1000 }, { workS: 240, workM: 1000 }], splits: null };
+  const e2 = row({ 'Work s': 480, 'Work m': 2000 });
+  assert.ok(g.photoFindRecentResend_(m2, [e2], now, ivs(240, 240)));
+  assert.strictEqual(g.photoFindRecentResend_(m2, [e2], now, ivs(236, 244)), null, 'different piece times are a different workout');
 });
 
 test('settings page: values are checked and stored the way the Sheet code reads them', () => {
@@ -2240,6 +2292,12 @@ test('plan check judges the whole day per workout (David, 2026-11-23)', () => {
   // A Main set the Sheet turned into a time of day reads as typed.
   assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 30, 20, 0, 0)), '20:00');
   assert.strictEqual(g.planMainSetText_('4x15:00'), '4x15:00');
+  // Typed "30:00" / "40:00" roll into the next day; the day part comes back.
+  assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 31, 6, 0, 0)), '30:00');
+  assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 31, 16, 0, 0)), '40:00');
+  assert.strictEqual(g.planMainSetText_(new Date(1900, 0, 1, 12, 0, 0)), '60:00');
+  assert.strictEqual(g.ENTRY_STATUS_VALUES.join(','), 'Full,Modified,Missed,Out');
+  assert.ok(g.TEXT_COLUMNS[g.TABS.ENTRIES].indexOf('Main set') >= 0, 'Main set is a plain-text column');
 });
 
 test('midnight "Not logged" alerts are batched; a Logbook test note goes to the coaches (David, 2026-11-23)', () => {
@@ -2298,5 +2356,52 @@ test('no workout assigned = never an absence (David, 2026-11-30)', () => {
   const pr = [{ date: '2026-11-26', squad: 'Girls', canceled: false, noWorkout: ['Varsity', 'Novice'] }, { date: '2026-11-25', squad: 'Girls', canceled: false, noWorkout: [] }];
   assert.deepStrictEqual(plain(g.openMakeups_('Varsity', '2026-11-30', pr, [])), ['2026-11-25']);
   assert.deepStrictEqual(plain(g.openMakeups_('Novice', '2026-11-30', [{ ...pr[0], noWorkout: ['Varsity'] }], [])), ['2026-11-26']);
+});
+
+test('plan check: settle wait, minutes wording, copies and stale flags (David, 2026-12-02)', () => {
+  const s = planSettings();
+  const W = [
+    { 'Workout ID': 'T1', Name: '60:00 Steady', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '60:00', Rest: '', Zone: 'Aerobic' },
+    { 'Workout ID': 'F4', Name: '4 x 4:00', 'Piece #': 1, Reps: 4, 'Work type': 'Time', Work: '4:00', Rest: '3:00', Zone: '2k Threshold' }
+  ];
+  const day = D(2026, 11, 30);
+  const sched = (id) => [{ Date: day, Squad: 'All', Session: 'Practice', 'Workout ID': id, Published: true, Order: 1 }];
+  const entry = (id, at, extra = {}) => Object.assign({ 'Entry ID': id, 'Athlete ID': 'A901', Athlete: 'Fake One', Date: day, 'Session type': 'Practice', Status: 'Full', 'Review status': '', Activity: 'Erg (RowErg)', 'Submitted at': at, Source: 'Slack' }, extra);
+  const iv = (id, n, sec, m) => ({ 'Entry ID': id, 'Interval #': n, 'Work s': sec, 'Work m': m });
+  const inp = (id) => ({ schedule: sched(id), workouts: W, benchmarks: [], settings: s });
+  const run = (id, entries, ivs, now) => JSON.parse(JSON.stringify(g.pendingPlanFlags(entries, ivs, { A901: 'Varsity' }, inp(id), now, [])));
+  const first = entry('J1', '2026-12-01 06:45'), second = entry('J2', '2026-12-01 06:46'), third = entry('J3', '2026-12-01 06:46');
+  const ivs = [iv('J1', 1, 1200, 4000), iv('J2', 1, 2400, 8000), iv('J3', 1, 1200, 4000)];
+  // Day over, but the athlete saved a minute ago: wait. Ten minutes on, the whole day (80 of 60 minutes) is fine.
+  assert.deepStrictEqual(run('T1', [first], ivs.slice(0, 1), new Date(2026, 11, 1, 6, 47)), [], 'a burst of photos: wait');
+  assert.strictEqual(run('T1', [first], ivs.slice(0, 1), new Date(2026, 11, 1, 7, 30)).length, 1, 'later it is flagged');
+  assert.deepStrictEqual(run('T1', [first, second, third], ivs, new Date(2026, 11, 1, 7, 30)), [], '80 minutes is the 60-minute workout');
+  // Pieces short of the plan say how much was done, not "N intervals logged".
+  const two = run('T1', [first, entry('J4', '2026-12-01 06:46')], [iv('J1', 1, 1200, 4000), iv('J4', 1, 600, 2000)], new Date(2026, 11, 1, 7, 30));
+  assert.strictEqual(two.length, 1);
+  assert.strictEqual(two[0].flag, '30:00 of 60:00 min logged');
+  // An entry a coach already reviewed is listed in the detail too, so the count matches.
+  const rev = run('T1', [Object.assign({}, first, { 'Review status': 'Reviewed, Full' }), entry('J4', '2026-12-01 06:46')], [iv('J1', 1, 1200, 4000), iv('J4', 1, 600, 2000)], new Date(2026, 11, 1, 7, 30));
+  assert.ok(/Already reviewed:/.test(rev[0].detail), rev[0].detail);
+  // The same 4 x 4:00 from a Logbook result (3 pieces) and a photo (4 pieces) is one workout, not 7 intervals.
+  const lb = entry('L1', '2026-12-01 18:05', { Source: 'Logbook' }), ph = entry('P1', '2026-12-02 07:16');
+  const lbIv = [1, 2, 3].map((n) => iv('L1', n, 240, 925)), phIv = [1, 2, 3, 4].map((n) => iv('P1', n, 240, 925));
+  assert.deepStrictEqual(run('F4', [lb, ph], lbIv.concat(phIv), new Date(2026, 11, 2, 9)), [], 'a copy is not counted twice');
+  const items = (list) => list.map((e, i) => ({ e, ivs: [lbIv, phIv][i], i, t: 0 }));
+  assert.deepStrictEqual(Array.from(g.planDedupeItems_(items([lb, ph]))).map((x) => x.e['Entry ID']), ['P1'], 'the entry with more pieces is kept');
+  assert.strictEqual(g.planDedupeItems_(items([lb, Object.assign({}, ph, { Source: 'Logbook' })])).length, 2, 'same source: both stay');
+  // Repeat pieces within 2% are different workouts, not copies (0.5 s and 2 m is the rule).
+  const nearIv = [1, 2, 3, 4].map((n) => iv('P1', n, 241.5, 929));
+  assert.strictEqual(g.planDedupeItems_([{ e: lb, ivs: lbIv, i: 0, t: 0 }, { e: ph, ivs: nearIv, i: 1, t: 0 }]).length, 2, 'close but different pieces both count');
+  // A flagged entry whose day is complete now is stale; one still short is not; today's unfinished day is left alone.
+  const auto = (e) => Object.assign({}, e, { 'Review status': 'Auto Modified' });
+  const stale = (entries, ivs, now) => Array.from(g.planStaleAutoFlags(entries, ivs, { A901: 'Varsity' }, inp('T1'), now));
+  assert.deepStrictEqual(stale([auto(first), second, third], ivs, new Date(2026, 11, 1, 7, 30)), ['J1']);
+  assert.deepStrictEqual(stale([auto(first)], ivs.slice(0, 1), new Date(2026, 11, 1, 7, 30)), [], 'still short');
+  assert.deepStrictEqual(stale([auto(first)], ivs.slice(0, 1), new Date(2026, 10, 30, 23)), [], 'day not over, still short: not judged for good');
+  assert.deepStrictEqual(stale([auto(first)], ivs.slice(0, 1), new Date(2026, 11, 1, 6, 47)), [], 'still saving');
+  assert.deepStrictEqual(stale([Object.assign(auto(first), { Status: 'Modified' }), second, third], ivs, new Date(2026, 11, 1, 7, 30)), [], 'only Completed entries');
+  assert.strictEqual(g.planWorkTotalText_([iv('x', 1, 2580, 0)], [{ workType: 'Time', workS: 3600 }]), '43:00 of 60:00 min logged');
+  assert.strictEqual(g.planWorkTotalText_([iv('x', 1, 0, 5270)], [{ workType: 'Distance', workM: 6000 }]), '5270 of 6000 m logged');
 });
 console.log(`${passed} tests passed`);

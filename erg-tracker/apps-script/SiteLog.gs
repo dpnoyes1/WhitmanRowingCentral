@@ -90,8 +90,8 @@ function siteSelfLogError_(form) {
 }
 
 /**
- * The athlete's earlier row that this new self-logged entry repeats, or null (David, 2026-11-22: Annaliese, Madeleine
- * and others tapped Save again because nothing said it had worked, so identical rows piled up). Same athlete, day,
+ * The athlete's earlier row that this new self-logged entry repeats, or null (David, 2026-11-22: several athletes
+ * tapped Save again because nothing said it had worked, so identical rows piled up). Same athlete, day,
  * activity, session type, work time and meters, and not Rejected. Pure: rows = Entries objects, entry = the new row.
  */
 function siteDuplicateEntry_(rows, athleteId, entry) {

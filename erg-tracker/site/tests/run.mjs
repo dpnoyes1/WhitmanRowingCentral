@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as S from '../lib/stats.mjs';
-import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, totalMinutesView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView } from '../lib/views.mjs';
+import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, totalMinutesView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView, notLoggedView } from '../lib/views.mjs';
 import * as A from '../lib/auth.mjs';
 import { getFeed, clearFeedCache, refreshFeed, refreshAfterWrite, refreshIfDue } from '../lib/feed.mjs';
 import { handle } from '../functions/api.mjs';
@@ -18,7 +18,7 @@ import { handleAttendanceMark } from '../functions/attendance-mark.mjs';
 import { handleLogMine } from '../functions/logmine.mjs';
 import { handleRunPhoto, fillFromRead } from '../functions/runphoto.mjs';
 import { estimateHrFromZones, parseHeartRate, RUN_PHOTO_CHECK, compareRun, parseSpelledTime, distanceMeters, normalizeRunRead, parsePace, readRunScreen } from '../lib/runscreen.mjs';
-import { NO_DISTANCE, autoClock, paceText, parseDuration } from '../public/logmine.mjs';
+import { NO_DISTANCE, autoClock, paceText, parseDuration, fmtMin } from '../public/logmine.mjs';
 import { parseNL, buildPieces, previewOf, fromPieces } from '../public/plan.mjs';
 import * as BK from '../public/backstack.mjs';
 import { handlePassword } from '../functions/password.mjs';
@@ -29,7 +29,7 @@ import { handleHealth } from '../functions/health.mjs';
 import { handleSlackAction } from '../functions/slack-background.mjs';
 import { handleSlack } from '../functions/slack.mjs';
 import { callSheet as callSheetBusyTest } from '../lib/slack.mjs';
-import { handlePhotoEvent, handlePhotoButton, benchmarkShape, resolveName } from '../lib/slackphoto.mjs';
+import { handlePhotoEvent, handlePhotoButton, benchmarkShape, resolveName, namesInText } from '../lib/slackphoto.mjs';
 import * as SL from '../lib/slacklog.mjs';
 import * as SLB from '../lib/slacklogbook.mjs';
 import { createHmac } from 'node:crypto';
@@ -418,6 +418,7 @@ test('athlete view: bests, streaks, make-ups; GMS kept in its own field', () => 
       const all = v.tests.filter((t) => t.test === b.test && t.valid).map((t) => t.result);
       const best = /min|30r20/.test(b.test) ? Math.max(...all) : Math.min(...all);
       assert.strictEqual(b.allTime.result, best);
+      [b.season, b.allTime].filter(Boolean).forEach((r) => assert.ok(/^\d{4}-\d\d$/.test(r.schoolYear) && typeof r.dateApprox === 'boolean', 'both columns can show a date or a school year'));
     });
     const { gms, gmsSummary, pacing, starKey, ...rest } = v;
     assert.ok(!/gms|"weight(lb|s)?"|weight lb|birthday|stars|nextStar/i.test(JSON.stringify(rest)), a.name);
@@ -822,6 +823,27 @@ test('week ahead: a novice does the Varsity workout when no Novice one is schedu
   assert.deepStrictEqual(weekView(both, TODAY, nov.id).days[0].sessions.map((x) => x.workout), ['N'], 'a Novice workout replaces it');
   const vars = feed.athletes.find((a) => a.squad === 'Varsity' && a.active);
   assert.deepStrictEqual(weekView(both, TODAY, vars.id).days[0].sessions.map((x) => x.workout), ['V']);
+});
+
+test('not logged by day: None vs Partial, attendance rule, Out and warm-up skipped', () => {
+  const vars = feed.athletes.filter((a) => a.squad === 'Varsity' && a.active && a.role === 'Rower');
+  const nov = feed.athletes.find((a) => a.squad === 'Novice' && a.active && a.role === 'Rower');
+  const [v1, v2, v3] = vars;
+  const day = '2026-11-18', mon = '2026-11-16';
+  const mk = (squad, name, who) => ({ day, session: 'Practice', squad, workout: name, notes: '', pieces: [{ label: 'p1', notes: '' }], athletes: [], results: who.map((athleteId) => ({ athleteId })) });
+  const sessions = [mk('Varsity', 'Ergs', [v1.id]), mk('Varsity', 'Warm up', []), mk('Varsity', 'Sprints', [])];
+  const f = { ...feed, entries: [...feed.entries, { athleteId: v3.id, date: day, status: 'Out' }], weeks: [{ weekStart: mon, sessions }] };
+  const d = notLoggedView(f, day).today;
+  assert.ok(d.planned);
+  const p = d.partial.find((r) => r.id === v1.id);
+  assert.deepStrictEqual([p.done, p.missing], [['Ergs'], ['Warm up', 'Sprints']], 'Partial names what is missing; a warm-up counts');
+  assert.ok(d.none.some((r) => r.id === v2.id), 'nothing logged = None');
+  assert.ok(![...d.none, ...d.partial].some((r) => r.id === v3.id), 'Out is not flagged');
+  assert.ok(d.none.some((r) => r.id === nov.id), 'a Novice follows the Varsity workout when there is no Novice one');
+  const vOnlyNovice = { ...f, weeks: [{ weekStart: mon, sessions: [mk('Novice', 'N', [])] }] };
+  assert.ok(![...notLoggedView(vOnlyNovice, day).today.none].some((r) => r.id === v1.id), 'Varsity not missing on a Novice-only day');
+  assert.strictEqual(notLoggedView(f, '2026-11-19').today.planned, false, 'no workout assigned = nobody flagged');
+  assert.strictEqual(notLoggedView(f, '2026-11-19').yesterday.partial.length, 1, 'Yesterday uses the day before');
 });
 
 test('week results: her own vs goal; coaches see everyone and last week', async () => {
@@ -1774,7 +1796,8 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   assert.strictEqual((await handlePhotoButton(press('photo_pick_1', chTok, { id: 'UC2', name: 'x' }), env, w.deps)).status, 'not_owner');
   out = await handlePhotoButton(press('photo_pick_1', chTok), env, w.deps);
   assert.strictEqual(out.picked, 'Olivia Pretend');
-  assert.strictEqual(out.status, 'card');
+  assert.strictEqual(out.status, 'ok', 'picking the name saves, no Save tap after it (David, 2026-12-02)');
+  assert.strictEqual(w.calls.filter((c) => c.body && c.body.action === 'slack-photo').pop().body.athlete, 'Olivia Pretend');
   assert.strictEqual(w.calls.filter((c) => c.body && c.body.action === 'slack-access').pop().body.athleteName, 'Olivia Pretend');
   assert.strictEqual((await handlePhotoButton(press('photo_pick_1', chTok), env, w.deps)).status, 'gone');
   w = world({ names: ['Olivia Fake', 'Maya Sample'], sheet: { access: anyName } });
@@ -1784,8 +1807,8 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const sg = w.dms().pop();
   assert.ok(/Did you mean \*Olivia Fake\*/.test(sg.text) && sg.blocks[1].elements.map((e) => e.text.text).join() === 'Yes, Olivia Fake,No');
   out = await handlePhotoButton(press('photo_pick_0', sg.blocks[1].elements[0].value), env, w.deps);
-  assert.strictEqual(out.status, 'card');
-  assert.ok(/For Olivia Fake/.test(w.dms().pop().text));
+  assert.strictEqual(out.status, 'ok', 'Yes, Olivia Fake saves at once');
+  assert.ok(/Saved for Olivia Fake/.test(w.dms().pop().text));
   w = world({ names: ['Olivia Fake', 'Maya Sample'], sheet: { access: anyName } });
   await handlePhotoEvent(photoMsg(), env, w.deps);
   await handlePhotoEvent(textMsg('Maya Sampl'), env, w.deps);
@@ -1816,25 +1839,39 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   out = await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   assert.strictEqual(out.asked, 'date');
   const dq = w.dms().pop();
-  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_today,photo_cancel', 'a date too old to trust only offers today');
+  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_today,photo_date_other:' + dq.blocks[1].elements[0].value + ',photo_cancel', 'a date too old to trust offers today, a date picker (Other) and Cancel');
   const dqTok = dq.blocks[1].elements[0].value;
   assert.strictEqual((await handlePhotoButton(press('photo_save', dqTok), env, w.deps)).status, 'asking_date', 'cannot save before the date is confirmed');
   assert.strictEqual((await handlePhotoEvent(textMsg('not a date'), env, w.deps)).status, 'bad_date');
-  assert.strictEqual((await handlePhotoEvent(textMsg('10/3/2026'), env, w.deps)).date, '2026-10-03');
-  assert.ok(/Oct 3, 2026/.test(w.dms().pop().text), 'a typed date is used for the card');
-  await handlePhotoButton(press('photo_save', dqTok), env, w.deps);
+  const typedOut = await handlePhotoEvent(textMsg('10/3/2026'), env, w.deps);
+  assert.deepStrictEqual([typedOut.status, typedOut.date], ['ok', '2026-10-03'], 'a typed date saves at once, one click not two');
+  assert.ok(/Saved for Olivia Fake\. Logged on Oct 3, 2026/.test(w.dms().pop().text), 'the typed date is used and the athlete is told');
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-03');
+  // Other: a date picker for any date up to today (David, 2026-12-02). The token rides in the action id.
+  w = world({ answers: [dated('Feb 02 2022')], names: ['Olivia Fake'] });
+  await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
+  const dqo = w.dms().pop();
+  assert.ok(/pick Other/.test(dqo.text));
+  const picker = dqo.blocks[1].elements.find((e) => e.type === 'datepicker');
+  assert.ok(picker && picker.action_id.startsWith('photo_date_other:'));
+  const otherPress = (date) => ({ ...press('x', ''), actions: [{ action_id: picker.action_id, selected_date: date }] });
+  assert.strictEqual((await handlePhotoButton(otherPress('2026-10-29'), env, w.deps)).status, 'future_date', 'a future date is refused');
+  assert.strictEqual((await handlePhotoButton({ ...otherPress('2026-10-29'), user: { id: 'UC2', name: 'x' } }, env, w.deps)).status, 'not_owner');
+  assert.strictEqual((await handlePhotoButton(otherPress('2026-02-19'), env, w.deps)).status, 'ok', 'picking the date saves, no extra Save tap');
+  assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-02-19');
+  assert.ok(/Saved for Olivia Fake\. Logged on Feb 19, 2026/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
+  assert.strictEqual((await handlePhotoButton(otherPress('2026-02-20'), env, w.deps)).status, 'gone', 'the picker works once');
   w = world({ answers: [dated('Mar 05 2025')], names: ['Olivia Fake'] });
   await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   const dq3 = w.dms().pop();
   assert.strictEqual(dq3.blocks[1].elements[0].action_id, 'photo_date_screen');
   assert.ok(/Use Mar 5, 2025/.test(dq3.blocks[1].elements[0].text.text));
-  assert.strictEqual((await handlePhotoButton(press('photo_date_screen', dq3.blocks[1].elements[0].value), env, w.deps)).date, '2025-03-05');
+  assert.strictEqual((await handlePhotoButton(press('photo_date_screen', dq3.blocks[1].elements[0].value), env, w.deps)).status, 'ok', 'the screen date saves at once');
+  assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2025-03-05');
   w = world({ answers: [dated('Jan 01 2010')], names: ['Olivia Fake'] });
   await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   const dq2 = w.dms().pop().blocks[1].elements[0].value;
-  assert.strictEqual((await handlePhotoButton(press('photo_date_today', dq2), env, w.deps)).date, '2026-10-28');
-  await handlePhotoButton(press('photo_save', dq2), env, w.deps);
+  assert.strictEqual((await handlePhotoButton(press('photo_date_today', dq2), env, w.deps)).status, 'ok', 'Use today saves at once');
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-28');
 
   // a copy that cannot be made never blocks the workout; Logbook already having it says so
@@ -1987,6 +2024,95 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   w = world();
   assert.strictEqual((await handlePhotoEvent(photoMsg({ files: [{ mimetype: 'image/heic' }] }), env, w.deps)).status, 'bad_file');
   assert.deepStrictEqual(await handlePhotoEvent({ type: 'message', channel_type: 'im', bot_id: 'B1', user: 'UB' }, env, world().deps), { ignored: 'not a person message' });
+});
+
+
+test('slack photo: an athlete naming a teammate in the message is asked first, her own photos stay quick', async () => {
+  const env = (k) => ({ SLACK_SIGNING_SECRET: 'fake-secret', SLACK_BOT_TOKEN: 'xoxb-FAKE', FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key', ANTHROPIC_API_KEY: 'fake-ai-key' })[k];
+  const seg = (marker, body) => Buffer.concat([Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff]), Buffer.from(body)]);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xc0, 'frame'), Buffer.from([0xff, 0xda, 0x00, 0x04, 0x01, 0x02, 0x11, 0x22, 0xff, 0xd9])]);
+  const piece = (time, meters, split) => ({ time, meters, split, rate: 24 });
+  const single = { title: '1500m', date: '', split_label: '/500m', total: { time: '6:00.0', meters: 1500, avg_split: '2:00.0', avg_rate: 24 }, total_time_incl_rest: '', rest_meters: null,
+    meters_column: 'cumulative', pieces: [piece('2:00.0', 500, '2:00.0'), piece('2:00.0', 1000, '2:00.0'), piece('2:00.0', 1500, '2:00.0')], flags: [] };
+  const names = ['Olivia Fake', 'Nora Placeholder', 'Nora Pretend', 'Maya Sample'];
+  const world = () => {
+    const calls = []; const store = new Map();
+    const fake = { get: async (k) => store.get(k) || null, set: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k) => { store.delete(k); } };
+    const deps = { today: '2026-10-28', store: fake, athleteNames: async () => names, makeCopy: async () => ({ bytes: Buffer.from('c') }), fetchImpl: async (url, init) => {
+      const body = init && init.body ? JSON.parse(init.body) : null;
+      calls.push({ url, body });
+      if (url === 'https://script.example/exec') {
+        if (body.action === 'slack-access') return Response.json(body.athleteName && !body.forTeammate && body.athleteName !== 'Olivia Fake' ? { status: 'not_yourself' } : { status: 'ok', role: 'athlete', athlete: body.athleteName || 'Olivia Fake' });
+        return Response.json({ status: 'ok', athlete: body.athlete, flagged: false });
+      }
+      if (url === 'https://files.slack.example/p.jpg') return new Response(jpeg, { status: 200 });
+      if (url === 'https://api.anthropic.com/v1/messages') return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(single) }], usage: { input_tokens: 1, output_tokens: 1 } });
+      return Response.json({ ok: true });
+    } };
+    const dms = () => calls.filter((c) => c.url === 'https://slack.com/api/chat.postMessage').map((c) => c.body).filter((b) => !/^:eyes: Got your photo/.test(b.text));
+    return { calls, store, deps, dms };
+  };
+  const photoMsg = (text) => ({ type: 'message', channel_type: 'im', subtype: 'file_share', user: 'UO1', text, files: [{ mimetype: 'image/jpeg', url_private_download: 'https://files.slack.example/p.jpg' }] });
+  const press = (id) => ({ type: 'block_actions', user: { id: 'UO1', name: 'olivia' }, response_url: 'https://hooks.slack.example/r', channel: { id: 'D1' }, message: { ts: '1.2', text: 'q' }, actions: [{ action_id: id, value: 'tm' }] });
+  const saves = (w) => w.calls.filter((c) => c.body && c.body.action === 'slack-photo').map((c) => c.body);
+
+  assert.deepStrictEqual(namesInText('for Nora Placeholder please', names, 'Olivia Fake'), ['Nora Placeholder'], 'full name wins');
+  assert.deepStrictEqual(namesInText("nora's row", names, 'Olivia Fake'), ['Nora Placeholder', 'Nora Pretend'], 'a shared first name lists both');
+  assert.deepStrictEqual(namesInText('20 minute piece', names, 'Olivia Fake'), [], 'no name');
+  assert.deepStrictEqual(namesInText('my row, Olivia', names, 'Olivia Fake'), [], 'her own name is not a teammate');
+  assert.deepStrictEqual(namesInText('this was a hard piece, hope it counts', ['Hope Fake', 'Nora Fake'], 'Olivia Fake'), [], 'a first name that is an ordinary word needs the full name');
+  assert.deepStrictEqual(namesInText('for Hope Fake', ['Hope Fake', 'Nora Fake'], 'Olivia Fake'), ['Hope Fake'], 'the full name still matches');
+  assert.deepStrictEqual(namesInText('Mayas row', names, 'Olivia Fake'), [], 'whole words only');
+
+  // no name in the message: saves for herself with one tap, as before
+  let w = world();
+  let out = await handlePhotoEvent(photoMsg('steady row'), env, w.deps);
+  assert.strictEqual(out.status, 'card');
+  assert.strictEqual(out.athlete, 'Olivia Fake');
+
+  // one match: asks, "Yes" saves at once for her, the Sheet is told it is for a teammate
+  w = world();
+  out = await handlePhotoEvent(photoMsg('this is Nora Placeholder'), env, w.deps);
+  assert.strictEqual(out.status, 'ask_teammate');
+  const q = w.dms()[0];
+  assert.ok(/Save this photo for \*Nora Placeholder\*/.test(q.text), q.text);
+  assert.deepStrictEqual(q.blocks[1].elements.map((b) => b.action_id), ['photo_tm_0', 'photo_tm_self', 'photo_cancel_tm']);
+  assert.strictEqual(saves(w).length, 0, 'nothing saved before she answers');
+  out = await handlePhotoButton(press('photo_tm_0'), env, w.deps);
+  assert.strictEqual(out.status, 'ok');
+  assert.strictEqual(out.picked, 'Nora Placeholder');
+  assert.strictEqual(saves(w).length, 1, 'one tap saves');
+  assert.strictEqual(saves(w)[0].athlete, 'Nora Placeholder');
+  assert.strictEqual(saves(w)[0].forTeammate, true);
+  assert.strictEqual(saves(w)[0].slackUserId, 'UO1');
+  assert.ok(w.calls.some((c) => c.body && c.body.action === 'slack-access' && c.body.athleteName === 'Nora Placeholder' && c.body.forTeammate === true));
+
+  // "No, save for me" saves for herself, not as a teammate
+  w = world();
+  await handlePhotoEvent(photoMsg('Nora Placeholder'), env, w.deps);
+  out = await handlePhotoButton(press('photo_tm_self'), env, w.deps);
+  assert.strictEqual(out.status, 'card');
+  assert.strictEqual(out.athlete, 'Olivia Fake');
+  assert.ok(!saves(w).length && !w.calls.some((c) => c.body && c.body.forTeammate), 'her own card, no teammate flag');
+  out = await handlePhotoButton(press('photo_tm_self'), env, w.deps);
+  assert.strictEqual(out.status, 'gone', 'answered once');
+
+  // a shared first name: pick list; typing instead of tapping is told to tap
+  w = world();
+  out = await handlePhotoEvent(photoMsg('nora'), env, w.deps);
+  assert.ok(/Which athlete is it for/.test(w.dms()[0].text));
+  assert.deepStrictEqual(w.dms()[0].blocks[1].elements.map((b) => b.text.text), ['Nora Placeholder', 'Nora Pretend', 'No, save for me', 'Cancel']);
+  out = await handlePhotoEvent({ type: 'message', channel_type: 'im', user: 'UO1', text: 'Nora Pretend' }, env, w.deps);
+  assert.strictEqual(out.status, 'waiting_teammate');
+  out = await handlePhotoButton(press('photo_tm_1'), env, w.deps);
+  assert.strictEqual(saves(w)[0].athlete, 'Nora Pretend');
+
+  // Cancel drops the photo
+  w = world();
+  await handlePhotoEvent(photoMsg('Nora Placeholder'), env, w.deps);
+  out = await handlePhotoButton(press('photo_cancel_tm'), env, w.deps);
+  assert.strictEqual(out.status, 'cancelled');
+  assert.ok(!w.store.has('pending:UO1') && !saves(w).length);
 });
 
 test('slack photo: several photos in one message give one card each, saved separately (David, 2026-11-20)', async () => {
@@ -2621,6 +2747,21 @@ test('logbook sync: a new result is sent with its full JSON and stroke data', as
   assert.deepStrictEqual(sent.raw.strokes, strokes);
   assert.strictEqual(sent.raw.result.calories_total, 50);
   assert.strictEqual(sent.calories, 50);
+});
+
+test('logbook sync: a piece Concept2 left out of its list is added from the totals (Dec 1, a 4 x 4:00 came back with 3 pieces)', () => {
+  const piece = (d) => ({ type: 'time', time: 2400, distance: d, stroke_rate: 32, rest_time: 1800, heart_rate: {} });
+  const lost = LS.normalizeResult(lbApi({ type: 'rower', time: 9600, distance: 3700, workout_type: 'FixedTimeInterval', comments: null,
+    workout: { intervals: [piece(930), piece(925), piece(925)] } }));
+  assert.strictEqual(lost.intervals.length, 4);
+  assert.strictEqual(lost.piecesAdded, 1);
+  assert.deepStrictEqual([lost.intervals[3].timeS, lost.intervals[3].distanceM, lost.intervals[3].rate, lost.intervals[3].restTimeS], [240, 920, '', '']);
+  // A result whose totals match its list is untouched (3 x 4:00 = 12:00, 2674 m vs 2675 m of pieces).
+  const ok = LS.normalizeResult(lbApi({ time: 7200, distance: 2674, workout: { intervals: [piece(892), piece(912), piece(871)] } }));
+  assert.deepStrictEqual([ok.intervals.length, ok.piecesAdded], [3, 0]);
+  // Odd gaps are not guessed at: a gap far from one piece's length, or a single piece.
+  assert.strictEqual(LS.normalizeResult(lbApi({ time: 9000, distance: 3500, workout: { intervals: [piece(930), piece(924), piece(926)] } })).piecesAdded, 0);
+  assert.strictEqual(LS.normalizeResult(lbApi({ time: 4800, distance: 1900, workout: { intervals: [piece(930)] } })).piecesAdded, 0);
 });
 
 test('logbook sync: normalize intervals, totals, bike and bad results', () => {
@@ -3392,33 +3533,33 @@ test('inactive athletes are signed out of Log a run and the Concept2 connection 
 
 test('display names: first name, last initial only for a shared first name (David, 2026-11-16)', () => {
   const m = displayNames([
-    { name: 'Alexa Silvertooth' }, { name: 'Madeleine Beland' }, { name: 'Madeleine Vanderloo' },
-    { name: 'Ann Lee' }, { name: 'Ann Lopez' }, { name: 'Ann Kim' }, { name: 'Zoe  Park' }
+    { name: 'Alma Testfield' }, { name: 'Marlo Bexample' }, { name: 'Marlo Vexample' },
+    { name: 'Ann Lee' }, { name: 'Ann Lowe' }, { name: 'Ann Kim' }, { name: 'Zoe  Park' }
   ]);
-  assert.strictEqual(m.get('Alexa Silvertooth'), 'Alexa');
-  assert.strictEqual(m.get('Madeleine Beland'), 'Madeleine B.');
-  assert.strictEqual(m.get('Madeleine Vanderloo'), 'Madeleine V.');
+  assert.strictEqual(m.get('Alma Testfield'), 'Alma');
+  assert.strictEqual(m.get('Marlo Bexample'), 'Marlo B.');
+  assert.strictEqual(m.get('Marlo Vexample'), 'Marlo V.');
   assert.strictEqual(m.get('Ann Kim'), 'Ann K.');
   assert.strictEqual(m.get('Ann Lee'), 'Ann Lee', 'same first name and initial: full name');
-  assert.strictEqual(m.get('Ann Lopez'), 'Ann Lopez');
+  assert.strictEqual(m.get('Ann Lowe'), 'Ann Lowe');
   assert.strictEqual(m.get('Zoe Park'), 'Zoe');
-  const out = shortenNames({ athlete: 'Madeleine Beland', rows: [{ name: 'Alexa Silvertooth', id: 'A1', note: 'Alexa Silvertooth ran' }] }, m);
-  assert.strictEqual(out.athlete, 'Madeleine B.');
-  assert.strictEqual(out.rows[0].name, 'Alexa');
-  assert.strictEqual(out.rows[0].note, 'Alexa Silvertooth ran', 'only exact names change');
+  const out = shortenNames({ athlete: 'Marlo Bexample', rows: [{ name: 'Alma Testfield', id: 'A1', note: 'Alma Testfield ran' }] }, m);
+  assert.strictEqual(out.athlete, 'Marlo B.');
+  assert.strictEqual(out.rows[0].name, 'Alma');
+  assert.strictEqual(out.rows[0].note, 'Alma Testfield ran', 'only exact names change');
 });
 
-test('display names: inactive athletes do not lengthen an active name (Norah Tello, 2026-11-17)', () => {
+test('display names: inactive athletes do not lengthen an active name (Nell Testo, 2026-11-17)', () => {
   const m = displayNames([
-    { name: 'Norah Tello', active: true }, { name: 'Norah Tama', active: false },
-    { name: 'Ann Lee', active: true }, { name: 'Ann Lopez', active: true }, { name: 'Ann Lamb', active: false }
+    { name: 'Nell Testo', active: true }, { name: 'Nell Tamo', active: false },
+    { name: 'Ann Lee', active: true }, { name: 'Ann Lowe', active: true }, { name: 'Ann Lamb', active: false }
   ]);
-  assert.strictEqual(m.get('Norah Tello'), 'Norah');
-  assert.strictEqual(m.get('Norah Tama'), 'Norah Tama', 'inactive one is told apart');
+  assert.strictEqual(m.get('Nell Testo'), 'Nell');
+  assert.strictEqual(m.get('Nell Tamo'), 'Nell Tamo', 'inactive one is told apart');
   assert.strictEqual(m.get('Ann Lee'), 'Ann Lee');
-  assert.strictEqual(m.get('Ann Lopez'), 'Ann Lopez');
-  const two = displayNames([{ name: 'Norah Tello', active: true }, { name: 'Norah Kim', active: true }]);
-  assert.strictEqual(two.get('Norah Tello'), 'Norah T.');
+  assert.strictEqual(m.get('Ann Lowe'), 'Ann Lowe');
+  const two = displayNames([{ name: 'Nell Testo', active: true }, { name: 'Nell Kim', active: true }]);
+  assert.strictEqual(two.get('Nell Testo'), 'Nell T.');
 });
 
 test('run photo check (built, switched off): reading and comparing a run screen', async () => {
@@ -3501,6 +3642,12 @@ test('callSheet: an HTML page from Google is retried, not shown as a JSON error'
   assert.strictEqual(n, -9, 'no retry unless asked');
 });
 
+test('slack photo save: a busy Sheet is retried 4 times, 5 s apart', async () => {
+  const { BUSY_RETRIES, BUSY_DELAY_MS } = await import('../lib/slackphoto.mjs');
+  assert.strictEqual(BUSY_RETRIES, 4);
+  assert.strictEqual(BUSY_DELAY_MS, 5000);
+});
+
 test("1' test: site stats and Slack shapes", () => {
   assert.ok(S.TESTS.includes('1min'));
   assert.strictEqual(S.TEST_LABELS['1min'], "1'");
@@ -3511,6 +3658,13 @@ test("1' test: site stats and Slack shapes", () => {
   assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 330 }], '1 min Test'), '1min');
   assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 330 }], '1 min'), '', 'no "test" in the title');
   assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 61, meters: 330 }], 'Test'), '');
+});
+
+test('fmtMin rounds before splitting hours and minutes', () => {
+  assert.strictEqual(fmtMin(359.6), '6h 00m');
+  assert.strictEqual(fmtMin(65), '1h 05m');
+  assert.strictEqual(fmtMin(42.4), '42m');
+  assert.strictEqual(fmtMin(null), '–');
 });
 
 for (const [name, fn] of tests) {

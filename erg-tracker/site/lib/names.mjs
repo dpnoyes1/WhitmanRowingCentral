@@ -1,6 +1,6 @@
 /**
  * Display names (David, 2026-11-16): first name only, plus a last initial when two
- * active athletes share a first name ("Madeleine B."); if first name and initial still clash,
+ * active athletes share a first name ("Marlo B."); if first name and initial still clash,
  * the full name. Applied to the API's responses only. The sign-in, the Sheet and every
  * id-based lookup keep using full names.
  */
@@ -15,8 +15,8 @@ export function displayNames(athletes) {
     const last = bits.length > 1 ? bits[bits.length - 1] : '';
     return { full, first, initial: last ? last[0].toUpperCase() : '', active: a.active !== false };
   }).filter((p) => p.full);
-  // Only active athletes count toward a clash (David, 2026-11-17: an inactive Norah must not
-  // lengthen the active Norah's name). An inactive athlete still counts herself, so she is told apart.
+  // Only active athletes count toward a clash (David, 2026-11-17: an inactive Nell must not
+  // lengthen the active Nell's name). An inactive athlete still counts herself, so she is told apart.
   const count = (key) => parts.filter((p) => p.active).reduce((m, p) => m.set(key(p), (m.get(key(p)) || 0) + 1), new Map());
   const firsts = count((p) => p.first.toLowerCase());
   const withInitial = count((p) => `${p.first.toLowerCase()} ${p.initial}`);

@@ -133,16 +133,10 @@ function processSlackPhoto_(body) {
     beforeWrite: function (result, athlete) {
       var early = photoBeforeWrite_(image)(result, athlete);   // Logbook already has this workout: it wins
       if (early) return early;
-      if (image) {
-        try {
-          result.entry['Photo link'] = savePhotoCopy_(image, result.entry['Entry ID']);
-          saved.photo = 'saved';
-        } catch (err) {
-          saved.photo = 'failed';   // the workout still saves; the coach can ask for the photo again
-          logChange_({ Who: 'slack', Tab: '(photo)', 'Row ID': result.entry['Entry ID'], Note: 'PHOTO SAVE ERROR: ' + err.message });
-        }
-      }
-      return null;
+      return photoResendGuard_(result);   // the same photo sent again: already saved
+    },
+    afterRelease: function (result) {   // the Drive copy happens after the Sheet lock is let go
+      if (image) saved.photo = photoAttachAfterWrite_(result.entry['Entry ID'], image);
     }
   });
   if (out.status === 'ok') { out.photo = saved.photo; out.benchmark = !!photo.benchmark; out.makeupFor = session ? session.makeupFor : ''; }

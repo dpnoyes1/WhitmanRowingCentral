@@ -21,11 +21,12 @@ var SLACK_LOG_STATUSES = { full: STATUSES.FULL, modified: STATUSES.MODIFIED, out
  * Who may log and for whom. A Slack ID in coachIds may log for any active
  * Roster athlete, found by the typed name (case and extra spaces ignored). Any
  * other Slack ID that is the Slack member ID of an active Roster row is that
- * athlete and may log only for herself: the name is optional, and a different
- * name is refused. Returns { status: 'not_allowed' |
+ * athlete and logs for herself: the name is optional, and a different name is
+ * refused unless forTeammate is true (she confirmed a named teammate, David
+ * 2026-12-02), which then needs an active Roster name and answers by = her name. Returns { status: 'not_allowed' |
  * 'unknown_name' | 'not_yourself' | 'ok', role: 'coach' | 'athlete', athlete }.
  */
-function slackLogAccess_(roster, coachIds, slackUserId, athleteName) {
+function slackLogAccess_(roster, coachIds, slackUserId, athleteName, forTeammate) {
   var id = String(slackUserId || '').trim();
   if (!id) return { status: 'not_allowed' };
   var norm = function (v) { return String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); };
@@ -40,7 +41,16 @@ function slackLogAccess_(roster, coachIds, slackUserId, athleteName) {
   }
   var self = slackAthleteFor_(roster, id);
   if (!self) return { status: 'not_allowed' };
-  if (want && norm(self.Name) !== want) return { status: 'not_yourself', role: 'athlete' };
+  if (want && norm(self.Name) !== want) {
+    // A named teammate (David, 2026-12-02): ErgBot asked the sender "Save this for X?" and she tapped yes (the Slack function sets forTeammate).
+    // Only an active Roster athlete can be named; Entered by stays the sender so coaches can see who logged it.
+    if (forTeammate !== true) return { status: 'not_yourself', role: 'athlete' };
+    for (var j = 0; j < roster.length; j++) {
+      var t = roster[j];
+      if (t.Name && isActive_(t.Active) && norm(t.Name) === want) return { status: 'ok', role: 'athlete', athlete: t, by: String(self.Name).trim() };
+    }
+    return { status: 'unknown_name', role: 'athlete' };
+  }
   return { status: 'ok', role: 'athlete', athlete: self };
 }
 
@@ -185,7 +195,7 @@ function processSlackAccess_(body) {
   var coaches = slackCoachIds_(getSettings());
   var id = String(body.slackUserId || '').trim();
   if (!body.athleteName && coaches.indexOf(id) >= 0) return { status: 'ok', role: 'coach' };
-  var access = slackLogAccess_(roster, coaches, id, body.athleteName);
+  var access = slackLogAccess_(roster, coaches, id, body.athleteName, body.forTeammate === true);
   return access.status === 'ok' ? { status: 'ok', role: access.role, athlete: String(access.athlete.Name).trim() } : { status: access.status };
 }
 
@@ -196,7 +206,7 @@ function processSlackAccess_(body) {
  * like one and it isn't the coach's own. Otherwise ''.
  */
 function slackFyiTarget_(role, athleteRow, coachSlackId) {
-  if (role !== 'coach') return '';
+  if (role !== 'coach' && role !== 'teammate') return '';
   var id = String(athleteRow['Slack member ID'] || '').trim();
   return /^[UW][A-Z0-9]{2,}$/.test(id) && id !== String(coachSlackId || '').trim() ? id : '';
 }
@@ -204,28 +214,50 @@ function slackFyiTarget_(role, athleteRow, coachSlackId) {
 /**
  * Access check (coach or herself), one write under the script lock. makeAnswers(athleteName, enteredBy) gives the Form answers.
  * hooks.beforeWrite(result, athlete) may return a response to stop before anything is written.
+ * The lock is held only for the write and flush (David, 2026-12-01: ~40 photos in 20 minutes timed out): the plan
+ * check and hooks.afterRelease (the Drive photo copy) run after it is let go. A wait longer than 30 s answers
+ * { status: 'busy' } and the Netlify function tries again (same save id, so nothing is saved twice).
  */
 function slackSave_(body, rid, dedupe, typedName, makeAnswers, hooks) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  if (!lock.tryLock(SLACK_SAVE_LOCK_MS)) return { status: 'busy' };
+  var done;
+  try {
+    done = slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks);
+  } finally {
+    lock.releaseLock();
+  }
+  if (!done.saved) return done.out;
+  var out = done.out, result = done.saved.result;
+  if (hooks && hooks.afterRelease) hooks.afterRelease(result);
+  var flagged = planFlagsAfterSaveLocked_(result.entry, done.saved.squads);
+  if (!out.athleteWarnings) flagged = false;   // athlete reply stays quiet; coaches were still told (David, 2026-11-30)
+  out.flagged = flagged;
+  return out;
+}
+
+var SLACK_SAVE_LOCK_MS = 30000;
+
+/** The part of slackSave_ that needs the lock. Returns { out } to answer as is, or { out, saved: { result, squads } } when a row was written. */
+function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
   try {
     var roster = readObjects_(TABS.ROSTER);
-    var access = slackLogAccess_(roster, slackCoachIds_(getSettings()), body.slackUserId, typedName);
-    if (access.status !== 'ok') return { status: access.status };
+    var access = slackLogAccess_(roster, slackCoachIds_(getSettings()), body.slackUserId, typedName, body.forTeammate === true);
+    if (access.status !== 'ok') return { out: { status: access.status } };
     var athlete = access.athlete;
-    if (dedupe && alreadyProcessed_(rid)) return { status: 'duplicate' };
+    if (dedupe && alreadyProcessed_(rid)) return { out: { status: 'duplicate' } };
     if (hooks && hooks.beforeParse) {
       var asked = hooks.beforeParse(athlete);   // e.g. a photo asks "Make-up or OYO?" before anything is saved
-      if (asked) return asked;
+      if (asked) return { out: asked };
     }
-    var result = parseSubmission(makeAnswers(String(athlete.Name).trim(), access.role === 'coach' ? 'Coach ' + (body.slackName || 'via Slack') : String(athlete.Name).trim()), {
+    var result = parseSubmission(makeAnswers(String(athlete.Name).trim(), access.role === 'coach' ? 'Coach ' + (body.slackName || 'via Slack') : (access.by || String(athlete.Name).trim())), {
       submittedAt: new Date(), responseId: rid, athleteIds: athleteIdByName_(), newId: newId_, parseDate: parseFormDate_
     });
     result.entry.Source = 'Slack';
     if (result.benchmark) result.benchmark.Source = 'Slack';
     if (hooks && hooks.beforeWrite) {
       var early = hooks.beforeWrite(result, athlete);
-      if (early) return early;
+      if (early) return { out: early };
     }
     writeResult_(result);
     if (result.benchmark && result.benchmark['Drag check']) {
@@ -235,18 +267,16 @@ function slackSave_(body, rid, dedupe, typedName, makeAnswers, hooks) {
     SpreadsheetApp.flush();
     var squads = {};
     roster.forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
-    var flagged = planFlagsAfterSave_(result.entry, squads);
-    var warnOn = athleteIncompleteMsgsOn_(getSettings());
-    if (!warnOn) flagged = false;   // athlete reply stays quiet; coaches were still told (David, 2026-11-30)
     var e = result.entry;
-    return { status: 'ok', entryId: e['Entry ID'], athlete: String(athlete.Name).trim(), sessionType: e['Session type'], entryStatus: e.Status,
-      activity: e.Activity || '', pieces: result.intervals.length, flagged: flagged, athleteWarnings: warnOn, test: result.benchmark ? result.benchmark.Test : '',
-      notifySlackId: slackFyiTarget_(access.role, athlete, body.slackUserId), by: e['Entered by'] };
+    return {
+      out: { status: 'ok', entryId: e['Entry ID'], athlete: String(athlete.Name).trim(), sessionType: e['Session type'], entryStatus: e.Status,
+        activity: e.Activity || '', pieces: result.intervals.length, flagged: false, athleteWarnings: athleteIncompleteMsgsOn_(getSettings()), test: result.benchmark ? result.benchmark.Test : '',
+        notifySlackId: slackFyiTarget_(access.by ? 'teammate' : access.role, athlete, body.slackUserId), by: e['Entered by'] },
+      saved: { result: result, squads: squads }
+    };
   } catch (err) {
     logChange_({ Who: 'slack', Tab: '(slack)', 'Row ID': rid, Note: 'SLACK LOG ERROR: ' + err.message });
-    return { status: 'error', error: err.message };
-  } finally {
-    lock.releaseLock();
+    return { out: { status: 'error', error: err.message } };
   }
 }
 

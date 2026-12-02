@@ -5,7 +5,7 @@
 
 import { loadPractice } from './practice.mjs';
 import { openPlan } from './plan.mjs';
-import { openLogMine } from './logmine.mjs';
+import { openLogMine, fmtMin } from './logmine.mjs';
 import { shrinkPhoto } from './photo.mjs';
 import { openLineups } from './lineups.mjs';
 import { KEY as BACK_KEY, navStep, snapshot, backTarget, clampScroll } from './backstack.mjs';
@@ -28,11 +28,6 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } }
 };
 const fmtNum = (n) => (n === null || n === undefined ? '–' : Math.round(n).toLocaleString('en-US'));
-const fmtMin = (m) => {
-  if (m === null || m === undefined) return '–';
-  const h = Math.floor(m / 60), r = Math.round(m % 60);
-  return h ? `${h}h ${String(r).padStart(2, '0')}m` : `${r}m`;
-};
 const fmtTime = (s) => {
   if (s === null || s === undefined || s === '') return '';
   const t = Math.round(s * 10) / 10, m = Math.floor(t / 60), sec = t - m * 60;
@@ -477,6 +472,7 @@ async function showTeam() {
   const [t, wk] = await Promise.all([api('/api/team'), api('/api/week').catch(() => null)]);
   setNav('team');
   let squad = store.get(SQUAD_KEY) || 'all';
+  let nlTab = 'today';
   const render = () => {
     const g = t.groups[squad];
     const w = g.week;
@@ -498,10 +494,11 @@ async function showTeam() {
         const logs = `<div class="card"><h2>Latest Logs</h2>${recentList(t)}</div>`;
         // Athletes have no split averages, so Weekly training and Intensity sit side by side and Latest logs spans the row (David, 2026-11-16).
         // Beside Weekly training the zones list one per row, so the box fills its height (layout review, 2026-11-16).
-        if (!t.splits) return `<div class="two">${weekly}${intensity.replace('<div class="card">', '<div class="card zone-card">')}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad) : ''}${logs}`;
+        if (!t.splits) return `<div class="two">${weekly}${intensity.replace('<div class="card">', '<div class="card zone-card">')}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad, nlTab) : ''}${logs}`;
         // Coaches: Intensity is short, so it and Latest logs each take the full width (David, 2026-11-16).
-        return `<div class="two">${splitsCard(t.splits)}${weekly}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad) : ''}${intensity}${logs}`;
+        return `<div class="two">${splitsCard(t.splits)}${weekly}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad, nlTab) : ''}${intensity}${logs}`;
       })()}${footer(t.meta)}`;
+    app.querySelectorAll('[data-nl]').forEach((b) => { b.onclick = () => { nlTab = b.dataset.nl; render(); }; });
     app.querySelectorAll('[data-sq]').forEach((b) => { b.onclick = () => { squad = b.dataset.sq; store.set(SQUAD_KEY, squad); render(); }; });
     wireTips(app);
     wireFooter();
@@ -526,11 +523,30 @@ function splitsCard(s) {
  * Team page: today's workout for the chosen squad (an athlete always sees
  * her own, with her targets). Nothing today: the next scheduled day this week.
  */
-/** Coaches: rowers with nothing logged yet this week, for the chosen squad. */
-function notLoggedCard(nl, squad) {
-  const list = nl.rowers.filter((r) => squad === 'all' || r.squad.toLowerCase() === squad);
-  return `<div class="card"><h2>Not Logged Yet This Week <span class="pill ${list.length ? 'warn' : 'good'}">${list.length}</span></h2>
-    ${list.length ? `<p class="small">${list.map((r) => `<a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>`).join(' · ')}</p><p class="muted small">Nothing logged since Monday ${fmtDate(nl.weekStart)}.</p>` : '<p class="muted">Everyone has logged this week.</p>'}</div>`;
+/** Coaches: who has not logged, by Today, Yesterday or Week, for the chosen squad (David, 2026-12-02). */
+function notLoggedCard(nl, squad, tab = 'today') {
+  const inSq = (r) => squad === 'all' || r.squad.toLowerCase() === squad;
+  const tabs = [['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'Week']];
+  const dayBody = (d) => {
+    if (!d.planned) return { n: 0, html: '<p class="muted">No workout assigned.</p>' };
+    const none = d.none.filter(inSq), part = d.partial.filter(inSq);
+    const names = (l) => l.map((r) => `<a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>`).join(' · ');
+    const html = none.length || part.length
+      ? `${part.length ? `<h3 class="nl-h">Partial <span class="pill">${part.length}</span></h3><ul class="nl-list">${part.map((r) => `<li><a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a> <span class="muted small">missing ${r.missing.map(esc).join(', ')}</span></li>`).join('')}</ul>` : ''}${none.length ? `<h3 class="nl-h">None <span class="pill warn">${none.length}</span></h3><p class="small">${names(none)}</p>` : ''}`
+      : '<p class="muted">Everyone has logged.</p>';
+    return { n: none.length + part.length, html };
+  };
+  let n, body;
+  if (tab === 'week') {
+    const list = nl.rowers.filter(inSq);
+    n = list.length;
+    body = list.length ? `<p class="small">${list.map((r) => `<a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>`).join(' · ')}</p><p class="muted small">Nothing logged since Monday ${fmtDate(nl.weekStart)}.</p>` : '<p class="muted">Everyone has logged this week.</p>';
+  } else {
+    const d = nl[tab] ? dayBody(nl[tab]) : { n: 0, html: '' };
+    n = d.n; body = d.html;
+  }
+  return `<div class="card nl-card"><div class="ins-head"><h2>Not Logged Yet <span class="pill ${n ? 'warn' : 'good'}">${n}</span></h2>
+    <div class="seg" role="group" aria-label="Period">${tabs.map(([k, l]) => `<button type="button" data-nl="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div></div>${body}</div>`;
 }
 
 function teamTodayCard(wk, squad) {
@@ -1556,7 +1572,7 @@ async function showCompletion() {
   const open = rows.reduce((n, r) => n + r.cells.filter((c) => c === 'P').length, 0);
   app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><h1>Attendance</h1></div></div>
     <div class="tiles">${tile('Team Present', planned ? Math.round((100 * present) / planned) + '%' : '–')}${mine ? tile('Your Make-Ups Open', own ? own.cells.filter((c) => c === 'P').length : 0) : `${tile('Under 80%', low)}${tile('Make-Ups Open', open)}`}</div>
-    <div class="card att"><div class="legend">${['F', 'M', 'U', 'O', 'N'].map((k) => `<span><span class="ad ad-${k}"></span> ${k === 'N' ? 'No session' : name[k]}</span>`).join('')}</div>
+    <div class="card att"><div class="legend">${['F', 'M', 'U', 'P', 'O', 'N'].map((k) => `<span><span class="ad ad-${k}"></span> ${k === 'N' ? 'No session' : k === 'P' ? 'Make-up open' : name[k]}</span>`).join('')}</div>
       <div class="att-head"><span>${mine ? '' : 'Athlete (sorted by %)'}</span><span>Last ${v.dates.length} practices, oldest to newest</span><span>Season attendance</span></div>
       ${rows.map((r) => `<div class="att-row${r.id === mine ? ' me' : ''}"><a class="nm" href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}${r.id === mine ? ' (you)' : ''}</a>
         <span class="att-dots${v.dates.length >= 15 ? ' full' : ''}">${r.cells.map((c, i) => dot(c, v.dates[i])).join('')}</span>
@@ -1803,14 +1819,14 @@ async function showMinutes() {
 
 function bestsTable(v) {
   if (!v.bests.length) return '<p class="empty">No 2k or 20\u2019 test yet.</p>';
-  // Split under the season result and date under the all-time result, so it fits a phone (David, 2026-10-28).
+  // Both columns show the result with its split and date underneath (David, 2026-12-01); an imported result shows its school year, not a made-up date.
   // Rank is among active rowers' all-time bests, the same as the PR boards. A Pacing link opens that test's look-back (her own page and coaches).
   const havePacing = new Set((v.pacing || []).map((p) => p.id));
   const paceLink = (r) => (r && havePacing.has(r.id) ? ` <button class="linkish small" type="button" data-pace="${esc(r.id)}">Pacing</button>` : '');
+  const cell = (r, pace = true) => (r ? `<td class="r">${fmtResult(r)}<div class="muted small">${split(r)}</div><div class="muted small">${r.dateApprox ? esc(r.schoolYear) : fmtDate(r.date, { month: '2-digit', day: '2-digit', year: '2-digit' })}${pace ? paceLink(r) : ''}</div></td>` : '<td class="r">–</td>');
   return `<div class="table-wrap"><table><tr><th>Test</th><th class="r">This season</th><th class="r">All time</th></tr>
     ${v.bests.map((b) => `<tr><td>${TEST_LABELS[b.test]}${b.rank ? `<div class="muted small">#${b.rank.pos} on team</div>` : ''}</td>
-      <td class="r">${b.season ? fmtResult(b.season) : '–'}<div class="muted small">${b.season ? split(b.season) : ''}${paceLink(b.season)}</div></td>
-      <td class="r">${fmtResult(b.allTime)}<div class="muted small">${fmtDate(b.allTime.date, { month: '2-digit', day: '2-digit', year: '2-digit' })}${b.season && b.season.id === b.allTime.id ? '' : paceLink(b.allTime)}</div></td></tr>`).join('')}
+      ${cell(b.season)}${cell(b.allTime, !(b.season && b.season.id === b.allTime.id))}</tr>`).join('')}
   </table></div>`;
 }
 

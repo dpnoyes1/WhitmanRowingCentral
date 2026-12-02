@@ -1,10 +1,13 @@
 // Erg-screen photos in Slack (David, 2026-10-28). A coach or an athlete sends a
 // photo to the bot; the bot reads it (ergscreen.mjs), runs the checks
 // (ergchecks.mjs), asks a coach which athlete (an athlete is found by the Slack
-// member ID on her Roster row and can log only herself), and shows a card whose Save button saves it
+// member ID on her Roster row; she logs herself unless her message names another athlete and she confirms), and shows a card whose Save button saves it
 // through the Sheet (no RPE question since 2026-11-07) (apps-script/SlackPhoto.gs). Pending photos and cards are kept
 // in a small Netlify Blobs store; tests pass a fake `deps.store`.
-import { callSheet, dmBlocks, sendReply } from './slack.mjs';
+import { callSheet, dmBlocks, sendReply as slackReply } from './slack.mjs';
+
+// A save started by a typed reply has no button press to answer, so its replies go out as new DMs (payload.replyOverride).
+const sendReply = (env, fetchImpl, payload, reply) => (payload.replyOverride ? payload.replyOverride(reply) : slackReply(env, fetchImpl, payload, reply));
 import { readErgScreen, MODELS, MAX_IMAGE_BYTES, MAX_DOWNLOAD_BYTES } from './ergscreen.mjs';
 import { runChecks, parseScreenDate, screenShape, titleNotUnderstood, formatClock, DATE_OK_DAYS } from './ergchecks.mjs';
 import { todayEastern, NOT_ON_ROSTER, fyiText, flagReply } from './slacklog.mjs';
@@ -18,6 +21,9 @@ const MAX_PIECES = 10;
 export const MAX_PHOTOS = 4;   // photos read from one message (David, 2026-11-20)
 export const READING = ':eyes: Got your photo, reading it now. This takes a few seconds.';
 export const SAVING = ':hourglass_flowing_sand: Saving, this can take several seconds. Please wait...';
+// A busy Sheet (many photos at once) is retried: up to 4 more tries, 5 s apart (David, 2026-12-01).
+export const BUSY_RETRIES = 4;
+export const BUSY_DELAY_MS = 5000;
 const TOO_OLD_MS = 24 * 3600 * 1000;   // a pending photo is forgotten after a day
 
 /** A client with the one call readErgScreen needs, over plain fetch (no SDK dependency). */
@@ -125,15 +131,19 @@ export const dateLabel = (iso) => { const [y, m, d] = iso.split('-').map(Number)
 const cardIntro = (card) => `*For ${card.athlete}:* ${card.summary}, ${dateLabel(card.date)}.`;
 const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 
+const PHOTO_DATE_OTHER = 'photo_date_other:';
+
 /** The date question: the screen's date is far from today (a dead battery resets the monitor clock). */
 export function dateBlocks(text, token, card) {
   const btn = (id, label, style) => ({ type: 'button', action_id: id, value: token, text: { type: 'plain_text', text: label }, ...(style ? { style } : {}) });
   const els = [];
   if (card.dateAsk && card.dateAsk.shown) els.push(btn('photo_date_screen', `Use ${dateLabel(card.dateAsk.shown)}`));
-  els.push(btn('photo_date_today', `Use today (${dateLabel(card.today)})`, 'primary'), btn('photo_cancel', 'Cancel'));
+  // "Other" (David, 2026-12-02): a Slack date picker for any date. A picker has no value field, so the token rides in the action id.
+  els.push(btn('photo_date_today', `Use today (${dateLabel(card.today)})`, 'primary'),
+    { type: 'datepicker', action_id: PHOTO_DATE_OTHER + token, placeholder: { type: 'plain_text', text: 'Other date' } }, btn('photo_cancel', 'Cancel'));
   return [{ type: 'section', text: { type: 'mrkdwn', text } }, { type: 'actions', elements: els }];
 }
-const dateQuestion = (card) => `*For ${card.athlete}:* ${card.summary}.\nThe date on the erg screen is *${card.dateAsk.screen}*, which is far from today. Monitor clocks reset when the batteries change. Tap the right date${card.multi ? '' : ', or reply with it (for example 11/3/2026)'}.`;
+const dateQuestion = (card) => `*For ${card.athlete}:* ${card.summary}.\nThe date on the erg screen is *${card.dateAsk.screen}*, which is far from today. Monitor clocks reset when the batteries change. Tap the right date, pick Other to choose any date${card.multi ? '' : ', or reply with it (for example 11/3/2026)'}.`;
 
 /** What comes next on a card whose date is settled: the test question or Save. */
 function nextBlocks(card, token) {
@@ -232,6 +242,31 @@ async function activeNames(envFn, fetchImpl, deps) {
   } catch { return null; }   // the Sheet's own exact check still works without the list
 }
 
+/**
+ * Athlete names written in a photo's message text (David, 2026-12-02). A full name wins; otherwise a first name
+ * written as a whole word matches every other athlete with it. The sender herself is never a match. [] when none.
+ */
+const COMMON_WORDS = new Set(['will', 'grace', 'hope', 'joy', 'faith', 'dawn', 'rose', 'may', 'april', 'june', 'summer', 'harmony', 'destiny', 'bay', 'ivy', 'eve', 'sky', 'star', 'rain']);
+export function namesInText(text, names, selfName) {
+  const cap = ` ${norm(text)} `;
+  if (cap.trim() === '') return [];
+  const self = norm(selfName);
+  const others = names.filter((n) => norm(n) !== self);
+  const full = others.filter((n) => cap.includes(` ${norm(n)} `));
+  if (full.length) return full.slice(0, 4);
+  // A first name that is also an ordinary word ("will", "grace", "hope") only counts as part of the full name.
+  const first = others.filter((n) => { const f = norm(n).split(' ')[0]; return f.length >= 3 && !COMMON_WORDS.has(f) && cap.includes(` ${f} `); });
+  return first.slice(0, 4);
+}
+
+/** "Save this for Nora Placeholder?" with a button per match, "No, save for me" and Cancel. */
+export function teammateBlocks(text, names) {
+  const btn = (id, label, style) => ({ type: 'button', action_id: id, value: 'tm', text: { type: 'plain_text', text: label }, ...(style ? { style } : {}) });
+  const els = names.map((n, i) => btn(`photo_tm_${i}`, names.length === 1 ? `Yes, ${n}` : n, names.length === 1 ? 'primary' : undefined));
+  els.push(btn('photo_tm_self', 'No, save for me'), btn('photo_cancel_tm', 'Cancel'));
+  return [{ type: 'section', text: { type: 'mrkdwn', text } }, { type: 'actions', elements: els }];
+}
+
 function pickBlocks(text, token, names, suggest) {
   const btn = (id, label, style) => ({ type: 'button', action_id: id, value: token, text: { type: 'plain_text', text: label }, ...(style ? { style } : {}) });
   const els = names.map((n, i) => btn(`photo_pick_${i}`, suggest && names.length === 1 ? `Yes, ${n}` : n, suggest && names.length === 1 ? 'primary' : undefined));
@@ -317,9 +352,22 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
     }
     if (!items.length) return { status: 'none_readable' };
     await store.delete('datewait:' + user);
+    await store.delete('tm:' + user);   // a new photo replaces any "Save this for X?" still waiting on an older one
     // One photo keeps the old single slot; several wait together and become one card each when the athlete is known.
     await store.set('pending:' + user, several ? { at: Date.now(), multi: items } : items[0]);
-    if (who.role === 'athlete') return nameStep(who.athlete, user, event, envFn, fetchImpl, store, say, deps, true);   // only ever herself
+    if (who.role === 'athlete') {   // herself, unless the message names another athlete: then ask first (David, 2026-12-02)
+      const names = String(event.text || '').trim() ? await activeNames(envFn, fetchImpl, deps) : null;
+      const named = names ? namesInText(event.text, names, who.athlete) : [];
+      if (named.length) {
+        const typed = String(event.text).trim().slice(0, 60);
+        const q = named.length === 1 ? `Your message says "${typed}". Save ${several ? 'these photos' : 'this photo'} for *${named[0]}* instead of you?`
+          : `Your message says "${typed}". Which athlete is it for?`;
+        await store.set('tm:' + user, { at: Date.now(), names: named, self: who.athlete });
+        await say(q, teammateBlocks(q, named));
+        return { status: 'ask_teammate', names: named };
+      }
+      return nameStep(who.athlete, user, event, envFn, fetchImpl, store, say, deps, true);   // herself
+    }
     const caption = String(event.text || '').trim();
     if (!caption) {
       await say(several ? `:eyes: Read ${items.length} photos:\n${items.map((p) => `${p.label}: ${p.summary}`).join('\n')}\nThey must all be for one athlete. Which athlete? Reply with the athlete's name (first name is enough).`
@@ -340,6 +388,12 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
       const done = { ...card, date: typed, dateAsk: null };
       await store.set('card:' + wait.token, done);
       await store.delete('datewait:' + user);
+      if (!done.ask) {   // one click, never two (David, 2026-12-02): a typed date saves at once, like tapping a date button
+        const text = `${cardIntro(done)}\nTap Save to log it.`;
+        const out = await handlePhotoButton({ type: 'block_actions', user: { id: user, name: user }, actions: [{ action_id: 'photo_save', value: wait.token }],
+          message: { text }, replyOverride: (r) => say(r.text, r.blocks) }, envFn, deps);
+        return { ...out, date: typed };
+      }
       const next = nextBlocks(done, wait.token);
       await say(next.text, next.blocks);
       return { status: 'date_set', date: typed };
@@ -347,10 +401,12 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
   }
   const pending = await store.get('pending:' + user);
   if (!pending || Date.now() - pending.at > TOO_OLD_MS) return { ignored: 'nothing pending' };
+  const tmAsk = await store.get('tm:' + user);
+  if (tmAsk && Date.now() - tmAsk.at <= TOO_OLD_MS) { await say('Please tap one of the buttons above: the athlete, "No, save for me", or Cancel.'); return { status: 'waiting_teammate' }; }
   return nameStep(name, user, event, envFn, fetchImpl, store, say, deps);
 }
 
-async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = {}, resolved = false) {
+async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = {}, resolved = false, forTeammate = false, picked = false) {
   const pending = await store.get('pending:' + user);
   if (!pending) return { ignored: 'nothing pending' };
   if (!resolved) {   // a coach typed this: first name, near miss or full name
@@ -368,25 +424,29 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
       if (r.kind === 'exact') name = r.names[0];
     }
   }
-  const who = await callSheet(envFn, fetchImpl, { action: 'slack-access', slackUserId: user, athleteName: name }).catch((e) => ({ status: 'error', error: e.message }));
+  const who = await callSheet(envFn, fetchImpl, { action: 'slack-access', slackUserId: user, athleteName: name, ...(forTeammate ? { forTeammate: true } : {}) }).catch((e) => ({ status: 'error', error: e.message }));
   if (who.status === 'not_allowed') { await say(NOT_ON_ROSTER); return { status: 'not_allowed' }; }
   if (who.status === 'not_yourself') { await say(':lock: You can only log your own sessions. Send the photo again without a name.'); return { status: 'not_yourself' }; }
   if (who.status === 'unknown_name') { await say(`I can't find "${name}" as an active athlete on the roster. Reply with the athlete's name as it is on the roster.`); return { status: 'unknown_name' }; }
   if (who.status !== 'ok') { await say(':warning: I could not check the roster just now. Please send the name again in a minute.'); return { status: 'error' }; }
+  // Saves a card with no further tap: the same path as pressing Save, replies sent as new DMs.
+  const saveNow = (c, tok) => handlePhotoButton({ type: 'block_actions', user: { id: user, name: user }, actions: [{ action_id: 'photo_save', value: tok }],
+    message: { text: nextBlocks(c, tok).text }, replyOverride: (r) => say(r.text, r.blocks) }, envFn, deps);
   if (pending.multi) {   // several photos in one message: one card each, saved separately (David, 2026-11-20)
     await store.delete('pending:' + user);
     for (const item of pending.multi) {
       const tok = randomBytes(9).toString('hex');
-      const c = { user, athlete: who.athlete, ...item, summary: `${item.label}: ${item.summary}`, ask: benchmarkShape(item.machine, item.pieces, item.title), multi: true };
+      const c = { user, athlete: who.athlete, ...(forTeammate ? { forTeammate: true } : {}), ...item, summary: `${item.label}: ${item.summary}`, ask: benchmarkShape(item.machine, item.pieces, item.title), multi: true };
       await store.set('card:' + tok, c);
       if (c.dateAsk) { const t = dateQuestion(c); await say(t, dateBlocks(t, tok, c)); }   // buttons only: a typed date could not say which photo
+      else if ((picked || forTeammate) && !c.ask) { await saveNow(c, tok); }   // the name tap was the one click (David, 2026-12-02)
       else { const n = nextBlocks(c, tok); await say(n.text, n.blocks); }
     }
     return { status: 'cards', athlete: who.athlete, count: pending.multi.length };
   }
   const token = randomBytes(9).toString('hex');
   const shape = benchmarkShape(pending.machine, pending.pieces, pending.title);
-  const card = { user, athlete: who.athlete, ...pending, ask: shape };   // keeps the photo copy until she saves
+  const card = { user, athlete: who.athlete, ...(forTeammate ? { forTeammate: true } : {}), ...pending, ask: shape };   // keeps the photo copy until she saves
   await store.set('card:' + token, card);
   await store.delete('pending:' + user);
   if (card.dateAsk) {   // the date comes first; a typed date answers it too
@@ -396,6 +456,10 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
     return { status: 'card', athlete: who.athlete, asked: 'date' };
   }
   const next = nextBlocks(card, token);
+  if ((forTeammate || picked) && !shape) {   // her tap on "Yes, <name>" or the picked name was the one click: save now (David, 2026-12-02)
+    const out = await saveNow(card, token);
+    return { ...out, athlete: who.athlete };
+  }
   await say(next.text, next.blocks);
   return { status: 'card', athlete: who.athlete, ...(shape ? { asked: shape } : {}) };
 }
@@ -405,12 +469,31 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
   const fetchImpl = deps.fetchImpl || fetch;
   const store = deps.store || await defaultStore();
   const action = payload.actions[0];
-  const id = action.action_id;
-  const token = action.value;
-  const text = (payload.message && payload.message.text) || 'Erg photo';
+  const other = typeof action.action_id === 'string' && action.action_id.startsWith(PHOTO_DATE_OTHER);   // the "Other" date picker
+  let id = other ? 'photo_date_other' : action.action_id;
+  const token = other ? action.action_id.slice(PHOTO_DATE_OTHER.length) : action.value;
+  let text = (payload.message && payload.message.text) || 'Erg photo';
   const replace = (line, blocks) => ({ replace_original: true, text: `${text}\n${line}`, blocks: blocks || [
     { type: 'section', text: { type: 'mrkdwn', text } }, { type: 'context', elements: [{ type: 'mrkdwn', text: line }] }] });
   const note = (line) => ({ response_type: 'ephemeral', replace_original: false, text: line });
+
+  if (/^photo_tm_|^photo_cancel_tm$/.test(id)) {   // "Save this for <name>?" (a name in an athlete's message)
+    const ask = await store.get('tm:' + payload.user.id);
+    if (!ask) { await sendReply(envFn, fetchImpl, payload, note('That question has expired or was already answered. Send the photo again.')); return { status: 'gone' }; }
+    await store.delete('tm:' + payload.user.id);
+    const say = (t, b) => dmBlocks(envFn, fetchImpl, payload.user.id, t, b);
+    if (id === 'photo_cancel_tm') {
+      await store.delete('pending:' + payload.user.id);
+      await sendReply(envFn, fetchImpl, payload, replace(':x: Cancelled, nothing was saved.'));
+      return { status: 'cancelled' };
+    }
+    const forSelf = id === 'photo_tm_self';
+    const picked = forSelf ? ask.self : ask.names[Number(id.replace('photo_tm_', ''))];
+    if (!picked) return { ignored: 'unknown button' };
+    await sendReply(envFn, fetchImpl, payload, replace(forSelf ? ':white_check_mark: Saving for you.' : `:white_check_mark: ${picked}`));
+    const out = await nameStep(picked, payload.user.id, null, envFn, fetchImpl, store, say, deps, true, !forSelf);
+    return { ...out, picked };
+  }
 
   if (/^photo_pick/.test(id)) {   // "Did you mean" and "which one" buttons
     const choice = await store.get('choice:' + token);
@@ -425,11 +508,11 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     if (!picked) return { ignored: 'unknown button' };
     await sendReply(envFn, fetchImpl, payload, replace(`:white_check_mark: ${picked}`));
     const say = (t, b) => dmBlocks(envFn, fetchImpl, payload.user.id, t, b);
-    const out = await nameStep(picked, payload.user.id, null, envFn, fetchImpl, store, say, deps, true);
+    const out = await nameStep(picked, payload.user.id, null, envFn, fetchImpl, store, say, deps, true, false, true);   // a name button was the one click
     return { ...out, picked };
   }
 
-  const card = await store.get('card:' + token);
+  let card = await store.get('card:' + token);
   if (!card) { await sendReply(envFn, fetchImpl, payload, note('That card was already used or has expired. Send the photo again.')); return { status: 'gone' }; }
   if (card.user !== payload.user.id) { await sendReply(envFn, fetchImpl, payload, note('Only the person who sent the photo can save it.')); return { status: 'not_owner' }; }
   if (card.kind === 'run' && /^photo_run_/.test(id)) {   // a run screenshot card (off until David says go)
@@ -441,16 +524,34 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     await sendReply(envFn, fetchImpl, payload, replace(':x: Cancelled, nothing was saved.'));
     return { status: 'cancelled' };
   }
+  // A date was chosen. A card that still has a test question shows it (Yes or No saves); otherwise the date press saves at once.
+  const dateChosen = async (c, date) => {
+    const done = { ...c, date, dateAsk: null };
+    await store.set('card:' + token, done);
+    await store.delete('datewait:' + payload.user.id);
+    if (done.ask) {
+      const next = nextBlocks(done, token);
+      await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: next.text, blocks: next.blocks });
+      return { save: false, out: { status: 'date_set', date } };
+    }
+    return { save: true, card: done, text: `${cardIntro(done)}\nTap Save to log it.` };
+  };
+  if (id === 'photo_date_other') {
+    if (!card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('The date is already set.')); return { status: 'gone' }; }
+    const picked = String(action.selected_date || '');
+    if (!/^\d{4}-\d\d-\d\d$/.test(picked)) return { ignored: 'no date' };
+    if (picked > card.today) { await sendReply(envFn, fetchImpl, payload, note('That date is in the future. Pick today or an earlier date.')); return { status: 'future_date' }; }
+    const set = await dateChosen(card, picked);
+    if (!set.save) return set.out;
+    card = set.card; text = set.text; id = 'photo_save';   // no extra Save tap: picking the date saves (David, 2026-12-02)
+  }
   if (id === 'photo_date_screen' || id === 'photo_date_today') {
     if (!card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('The date is already set.')); return { status: 'gone' }; }
     const date = id === 'photo_date_screen' ? card.dateAsk.shown : card.today;
     if (!date) return { ignored: 'no screen date' };
-    const done = { ...card, date, dateAsk: null };
-    await store.set('card:' + token, done);
-    await store.delete('datewait:' + payload.user.id);
-    const next = nextBlocks(done, token);
-    await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: next.text, blocks: next.blocks });
-    return { status: 'date_set', date };
+    const set = await dateChosen(card, date);
+    if (!set.save) return set.out;
+    card = set.card; text = set.text; id = 'photo_save';
   }
   if (card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('First confirm the date.')); return { status: 'asking_date' }; }
   let benchmark = card.benchmark || '';
@@ -484,8 +585,8 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
   const name = payload.user.name || payload.user.username || payload.user.id;
   let result;
   try {
-    result = await callSheet(envFn, fetchImpl, { action: 'slack-photo', slackUserId: payload.user.id, slackName: name, token, athlete: card.athlete,
-      photo: { benchmark, date: card.date, machine: card.machine, title: card.title, pieces: card.pieces, rpe: '', note: card.note, image: card.image || '', ...(session || {}) } });
+    result = await callSheet(envFn, fetchImpl, { action: 'slack-photo', slackUserId: payload.user.id, slackName: name, token, athlete: card.athlete, ...(card.forTeammate ? { forTeammate: true } : {}),
+      photo: { benchmark, date: card.date, machine: card.machine, title: card.title, pieces: card.pieces, rpe: '', note: card.note, image: card.image || '', ...(session || {}) } }, { retries: BUSY_RETRIES, delayMs: BUSY_DELAY_MS });   // a busy Sheet is retried; the same token keeps it from saving twice
   } catch (err) {
     result = { status: 'error', error: err.message };
   }

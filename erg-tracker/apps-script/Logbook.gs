@@ -162,6 +162,7 @@ function logbookRows(result, ctx) {
   };
   var note = 'Logbook ' + (result.name || result.workoutType || '').trim();
   if (isBenchmarkShape_(result)) note += ' (possible benchmark test; confirm to log it)';
+  if (Number(result.piecesAdded) > 0) note += ' | Concept2 left the last piece out of its list; it was added from the result totals';
   var entry = {
     'Entry ID': entryId,
     'Submitted at': ctx.now,
