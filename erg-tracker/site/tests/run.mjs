@@ -1821,9 +1821,9 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const dqTok = dq.blocks[1].elements[0].value;
   assert.strictEqual((await handlePhotoButton(press('photo_save', dqTok), env, w.deps)).status, 'asking_date', 'cannot save before the date is confirmed');
   assert.strictEqual((await handlePhotoEvent(textMsg('not a date'), env, w.deps)).status, 'bad_date');
-  assert.strictEqual((await handlePhotoEvent(textMsg('10/3/2026'), env, w.deps)).date, '2026-10-03');
-  assert.ok(/Oct 3, 2026/.test(w.dms().pop().text), 'a typed date is used for the card');
-  await handlePhotoButton(press('photo_save', dqTok), env, w.deps);
+  const typedOut = await handlePhotoEvent(textMsg('10/3/2026'), env, w.deps);
+  assert.deepStrictEqual([typedOut.status, typedOut.date], ['ok', '2026-10-03'], 'a typed date saves at once, one click not two');
+  assert.ok(/Saved for Olivia Fake\. Logged on Oct 3, 2026/.test(w.dms().pop().text), 'the typed date is used and the athlete is told');
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-03');
   // Other: a date picker for any date up to today (David, 2026-12-02). The token rides in the action id.
   w = world({ answers: [dated('Feb 02 2022')], names: ['Olivia Fake'] });

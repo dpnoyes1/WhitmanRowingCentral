@@ -4,7 +4,10 @@
 // member ID on her Roster row and can log only herself), and shows a card whose Save button saves it
 // through the Sheet (no RPE question since 2026-11-07) (apps-script/SlackPhoto.gs). Pending photos and cards are kept
 // in a small Netlify Blobs store; tests pass a fake `deps.store`.
-import { callSheet, dmBlocks, sendReply } from './slack.mjs';
+import { callSheet, dmBlocks, sendReply as slackReply } from './slack.mjs';
+
+// A save started by a typed reply has no button press to answer, so its replies go out as new DMs (payload.replyOverride).
+const sendReply = (env, fetchImpl, payload, reply) => (payload.replyOverride ? payload.replyOverride(reply) : slackReply(env, fetchImpl, payload, reply));
 import { readErgScreen, MODELS, MAX_IMAGE_BYTES, MAX_DOWNLOAD_BYTES } from './ergscreen.mjs';
 import { runChecks, parseScreenDate, screenShape, titleNotUnderstood, formatClock, DATE_OK_DAYS } from './ergchecks.mjs';
 import { todayEastern, NOT_ON_ROSTER, fyiText, flagReply } from './slacklog.mjs';
@@ -347,6 +350,12 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
       const done = { ...card, date: typed, dateAsk: null };
       await store.set('card:' + wait.token, done);
       await store.delete('datewait:' + user);
+      if (!done.ask) {   // one click, never two (David, 2026-12-02): a typed date saves at once, like tapping a date button
+        const text = `${cardIntro(done)}\nTap Save to log it.`;
+        const out = await handlePhotoButton({ type: 'block_actions', user: { id: user, name: user }, actions: [{ action_id: 'photo_save', value: wait.token }],
+          message: { text }, replyOverride: (r) => say(r.text, r.blocks) }, envFn, deps);
+        return { ...out, date: typed };
+      }
       const next = nextBlocks(done, wait.token);
       await say(next.text, next.blocks);
       return { status: 'date_set', date: typed };
