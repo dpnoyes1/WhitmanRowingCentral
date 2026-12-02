@@ -36,7 +36,7 @@ The feed never sends weight, birthday dates, coach notes, Slack IDs or Roster no
 | `CONCEPT2_CLIENT_ID` | Concept2 Logbook app client ID (read-only app, scope `user:read,results:read`). |
 | `CONCEPT2_CLIENT_SECRET` | Logbook app secret. Mark as secret. |
 | `ERGBOT_ANTHROPIC_API_KEY` | ErgBot questions' own Anthropic API key, with a $10 monthly spend limit set in the Anthropic Console, so questions never stop the photo reader. Falls back to `ANTHROPIC_API_KEY` when unset. Mark as secret. |
-| `SLACK_COACH_CHANNEL` | Channel ID of #ergbot-coaches (not a secret). @ErgBot answers there; anywhere else it says "Ask me in a DM". The 80% budget note goes there. |
+| `SLACK_COACH_CHANNEL` | Channel ID of #ergbot-coaches (not a secret). @ErgBot answers there; anywhere else it says "Ask me in a DM". The 80% budget note goes there. The plan check's alerts are posted and rewritten there through `/api/coach-alert` (2026-12-02); without it they fall back to the webhook and can't be updated in place. |
 | `ERGBOT_ATHLETE_QUESTIONS` | `on` lets athletes ask ErgBot questions (their own numbers, the boards, team averages of 4+). Anything else: coaches only. |
 | `ERGBOT_MONTHLY_CAP_USD` | Optional. Questions pause for the month at this spend. Default 10. |
 | `ERGBOT_ASK_MODEL` | Optional. The model that picks the lookup. Default `claude-haiku-5-5`. |

@@ -44,7 +44,8 @@ function planInputs_() {
     workouts: readObjects_(TABS.WORKOUTS),
     roster: activeRoster_(false),
     benchmarks: readObjects_(TABS.BENCHMARKS),
-    settings: getSettings()
+    settings: getSettings(),
+    practices: readObjects_(TABS.PRACTICES)   // plan check: hold flags until the practice window ends
   };
 }
 

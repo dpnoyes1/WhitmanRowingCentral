@@ -2380,9 +2380,14 @@ test('plan check: settle wait, minutes wording, copies and stale flags (David, 2
   const two = run('T1', [first, entry('J4', '2026-12-01 06:46')], [iv('J1', 1, 1200, 4000), iv('J4', 1, 600, 2000)], new Date(2026, 11, 1, 7, 30));
   assert.strictEqual(two.length, 1);
   assert.strictEqual(two[0].flag, '30:00 of 60:00 min logged');
-  // An entry a coach already reviewed is listed in the detail too, so the count matches.
+  // Once a coach decided the day, a later entry gets no alert (David, 2026-12-02; it used to be listed as "Already reviewed").
   const rev = run('T1', [Object.assign({}, first, { 'Review status': 'Reviewed, Full' }), entry('J4', '2026-12-01 06:46')], [iv('J1', 1, 1200, 4000), iv('J4', 1, 600, 2000)], new Date(2026, 11, 1, 7, 30));
-  assert.ok(/Already reviewed:/.test(rev[0].detail), rev[0].detail);
+  assert.deepStrictEqual(rev, [], 'a coach-decided day gets no new alert');
+  // An entry the check already flagged is judged again with the day, so the one alert covers both.
+  const again = run('T1', [Object.assign({}, first, { 'Review status': 'Auto Modified' }), entry('J4', '2026-12-01 06:46')], [iv('J1', 1, 1200, 4000), iv('J4', 1, 600, 2000)], new Date(2026, 11, 1, 7, 30));
+  assert.deepStrictEqual(again.map((x) => x.entryIds), [['J1', 'J4']]);
+  assert.strictEqual(again[0].athleteId, 'A901');
+  assert.strictEqual(again[0].day, '2026-11-30');
   // The same 4 x 4:00 from a Logbook result (3 pieces) and a photo (4 pieces) is one workout, not 7 intervals.
   const lb = entry('L1', '2026-12-01 18:05', { Source: 'Logbook' }), ph = entry('P1', '2026-12-02 07:16');
   const lbIv = [1, 2, 3].map((n) => iv('L1', n, 240, 925)), phIv = [1, 2, 3, 4].map((n) => iv('P1', n, 240, 925));
@@ -2403,5 +2408,78 @@ test('plan check: settle wait, minutes wording, copies and stale flags (David, 2
   assert.deepStrictEqual(stale([Object.assign(auto(first), { Status: 'Modified' }), second, third], ivs, new Date(2026, 11, 1, 7, 30)), [], 'only Completed entries');
   assert.strictEqual(g.planWorkTotalText_([iv('x', 1, 2580, 0)], [{ workType: 'Time', workS: 3600 }]), '43:00 of 60:00 min logged');
   assert.strictEqual(g.planWorkTotalText_([iv('x', 1, 0, 5270)], [{ workType: 'Distance', workM: 6000 }]), '5270 of 6000 m logged');
+});
+test('plan check: practice-end hold, coach-decided days, one alert per day, 7-day close (David, 2026-12-02)', () => {
+  const s = planSettings();
+  const W = [{ 'Workout ID': 'T1', Name: '60:00 Steady', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '60:00', Rest: '', Zone: 'Aerobic' }];
+  const day = D(2026, 12, 3);
+  const practices = [
+    { Date: day, Squad: 'Girls', Shift: 'Late', Start: '17:00', End: '19:00', 'Window start': '16:30', 'Window end': '19:30', Status: 'Scheduled' },
+    { Date: D(2026, 12, 4), Squad: 'Girls', 'Window end': '18:00', Status: 'Scheduled' }
+  ];
+  const inp = { schedule: [{ Date: day, Squad: 'All', Session: 'Practice', 'Workout ID': 'T1', Published: true, Order: 1 }], workouts: W, benchmarks: [], settings: s, practices };
+  const entry = (id, extra = {}) => Object.assign({ 'Entry ID': id, 'Athlete ID': 'A901', Athlete: 'Fake One', Date: day, 'Session type': 'Practice', Status: 'Full', 'Review status': '', Activity: 'Erg (RowErg)', 'Submitted at': '2026-12-03 17:40', Source: 'Slack' }, extra);
+  const sprints = [1, 2, 3, 4, 5, 6].map((n) => ({ 'Entry ID': 'S1', 'Interval #': n, 'Work s': 30, 'Work m': 160 }));
+  const run = (entries, now, i = inp) => JSON.parse(JSON.stringify(g.pendingPlanFlags(entries, sprints, { A901: 'Varsity' }, i, now, [])));
+  // Window end: 30 min after practice ends; canceled rows and other days don't count; no row means no hold.
+  assert.strictEqual(g.planPracticeEndMs_(practices, 'Varsity', '2026-12-03'), new Date(2026, 11, 3, 19, 30).getTime());
+  assert.strictEqual(g.planPracticeEndMs_([Object.assign({}, practices[0], { Status: 'Canceled' })], 'Varsity', '2026-12-03'), 0);
+  assert.strictEqual(g.planPracticeEndMs_([Object.assign({}, practices[0], { Squad: 'Novice' })], 'Varsity', '2026-12-03'), 0, 'another squad');
+  assert.strictEqual(g.planPracticeEndMs_(practices, 'Varsity', '2026-12-05'), 0);
+  // A different workout (6 x 0:30 against 60:00 steady) waits until the window ends, then is flagged.
+  assert.deepStrictEqual(run([entry('S1')], new Date(2026, 11, 3, 18, 0)), [], 'practice still on: held');
+  const after = run([entry('S1')], new Date(2026, 11, 3, 19, 45));
+  assert.strictEqual(after.length, 1, 'after the window it is flagged');
+  assert.deepStrictEqual([after[0].athleteId, after[0].day, after[0].autoIds], ['A901', '2026-12-03', []]);
+  assert.strictEqual(run([entry('S1')], new Date(2026, 11, 3, 18, 0), Object.assign({}, inp, { practices: [] })).length, 1, 'no Practices row: judged as before');
+  // A coach decided the day (button or Attendance page): later entries get no alert.
+  ['Reviewed, Full', 'Reviewed, Modified', 'Reviewed, Missed', 'Reviewed, Coach'].forEach((r) => {
+    assert.deepStrictEqual(run([entry('S0', { 'Review status': r }), entry('S1')], new Date(2026, 11, 3, 20, 0)), [], r);
+  });
+  // Already flagged entries are open again and listed in autoIds.
+  assert.deepStrictEqual(run([entry('S1', { 'Review status': 'Auto Modified' })], new Date(2026, 11, 3, 20, 0))[0].autoIds, ['S1']);
+
+  // One alert per athlete and day.
+  const item = { athleteId: 'A901', day: '2026-12-03', entryIds: ['S1'], autoIds: [], flag: 'closest: 60:00 Steady, 10%', detail: 'd', athlete: 'Fake One', date: day, sessionType: 'Practice' };
+  const key = g.planAlertKey_('A901', '2026-12-03');
+  const sort = (items, recs) => JSON.parse(JSON.stringify(g.planAlertSort_(items, recs)));
+  let r = sort([item], {});
+  assert.strictEqual(r.fresh.length, 1, 'no alert yet: post');
+  r = sort([item], { [key]: { ts: '1.2', sig: g.planAlertSig_(item) } });
+  assert.deepStrictEqual([r.fresh.length, r.changed.length, r.adopt.length], [0, 0, 0], 'unchanged: left alone');
+  const more = Object.assign({}, item, { entryIds: ['S1', 'S2'], detail: 'd2' });
+  r = sort([more], { [key]: { ts: '1.2', sig: g.planAlertSig_(item) } });
+  assert.strictEqual(r.changed.length, 1, 'a later entry: rewrite in place');
+  assert.strictEqual(r.changed[0].rec.ts, '1.2');
+  r = sort([item], { [key]: { ts: '1.2', sig: g.planAlertSig_(item), closed: true } });
+  assert.strictEqual(r.changed.length, 1, 'closed, then flagged again: rewrite');
+  r = sort([Object.assign({}, item, { autoIds: ['S1'] })], {});
+  assert.deepStrictEqual([r.fresh.length, r.adopt.length], [0, 1], 'flagged before records existed: not posted twice');
+  r = sort([Object.assign({}, more, { autoIds: ['S1'] })], {});
+  assert.strictEqual(r.fresh.length, 1, 'an old flag plus a new entry: one new alert for the day');
+  assert.notStrictEqual(g.planAlertSig_(item), g.planAlertSig_(Object.assign({}, item, { detail: 'other' })), 'detail counts');
+  assert.ok(/^:warning: Plan check \(updated\): Fake One/.test(g.planFlagMessage(item, 'https://x', true).text));
+  assert.ok(/^:warning: Plan check: Fake One/.test(g.planFlagMessage(item, 'https://x').text));
+  assert.strictEqual(g.planAlertHead_(item), 'Plan check: Fake One, Thu 12/3, Practice. closest: 60:00 Steady, 10%'.replace('Thu 12/3', g.planFlagDay_(day)));
+  const closed = g.planClosedMessage_({ head: 'Plan check: Fake One' }, 'Closed: kept Completed (no answer in 7 days).');
+  assert.ok(/Closed: kept Completed/.test(closed.text) && !closed.blocks.some((b) => b.type === 'actions'), 'no buttons once closed');
+
+  // A "Not logged" summary remembers each athlete-day it covers.
+  const nl = (id, a) => ({ athleteId: a, day: '2026-12-03', entryIds: [id], missedIds: [], flag: 'Not logged: 6 x 0:30 Sprint', detail: '', athlete: 'Fake ' + a, date: day, sessionType: 'Practice' });
+  const batch = Array.from(g.planBatchItems([nl('E1', 'A901'), nl('E2', 'A902'), nl('E3', 'A903')]));
+  assert.deepStrictEqual(Array.from(batch[0].members, (m) => m.athleteId), ['A901', 'A902', 'A903']);
+  assert.deepStrictEqual(Array.from(batch[0].members[1].ids), ['E2']);
+
+  // Unanswered for 7 days after the alert: closed. Old alerts (no record, or adopted) count from the end of the entry's day.
+  const autoE = (id, d) => entry(id, { 'Review status': 'Auto Modified', Date: d });
+  const at = new Date(2026, 11, 3, 20, 0).getTime();
+  const recs = { [key]: { ts: '1.2', at, ids: ['S1'] }, x: { ts: '', at, legacy: true, ids: ['S3'] } };
+  const close = (entries, now) => Array.from(g.planAutoCloseIds_(entries, recs, now));
+  const es = [autoE('S1', day), autoE('S2', D(2026, 11, 25)), autoE('S3', D(2026, 11, 24)), entry('S4', { Date: D(2026, 11, 20) }), autoE('S5', D(2026, 12, 2))];
+  assert.deepStrictEqual(close(es, new Date(2026, 11, 3, 21, 0).getTime()), ['S2', 'S3'], 'old unrecorded and adopted flags close');
+  assert.deepStrictEqual(close(es, at + 7 * 86400000 - 1), ['S2', 'S3', 'S5'], 'S1: 1 ms short of 7 days');
+  assert.deepStrictEqual(close(es, at + 7 * 86400000), ['S1', 'S2', 'S3', 'S5'], 'S1 closes 7 days after its alert');
+  assert.deepStrictEqual(close([Object.assign(autoE('S6', D(2026, 11, 1)), { Status: 'Modified' })], at), [], 'only Completed entries');
+  assert.deepStrictEqual(Array.from(g.planAlertStale_({ a: { at }, b: { at: at - 22 * 86400000 }, c: {} }, at)), ['b', 'c']);
 });
 console.log(`${passed} tests passed`);

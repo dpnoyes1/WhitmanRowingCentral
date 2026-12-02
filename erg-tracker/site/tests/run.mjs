@@ -26,6 +26,7 @@ import { handleCoaches } from '../functions/coaches.mjs';
 import { handleAthletePasswords } from '../functions/athlete-passwords.mjs';
 import { handleLineupNames, cleanNames } from '../functions/lineup-names.mjs';
 import { handleHealth } from '../functions/health.mjs';
+import { handleCoachAlert } from '../functions/coach-alert.mjs';
 import { handleSlackAction } from '../functions/slack-background.mjs';
 import { handleSlack } from '../functions/slack.mjs';
 import { callSheet as callSheetBusyTest } from '../lib/slack.mjs';
@@ -1248,6 +1249,26 @@ test('coach password: spaces at the ends never lock a coach out; any coach can r
   assert.deepStrictEqual((await (await handlePassword(get('/api/coach-passwords', pat2), env2, none)).json()).coaches, []);
   assert.strictEqual((await handlePassword(post('/api/coach-passwords', { reset: 'sam tester' }, pat2), env2, none)).status, 503);
   clearFeedCache();
+});
+
+test('coach alert: feed key required, posts or rewrites in the coaches channel only (David, 2026-12-02)', async () => {
+  const env = (k) => ({ FEED_KEY: 'fake-key', SLACK_BOT_TOKEN: 'xoxb-fake', SLACK_COACH_CHANNEL: 'CFAKE' })[k];
+  const post = (body) => new Request('https://x/api/coach-alert', { method: 'POST', body: JSON.stringify(body) });
+  const calls = [];
+  const slack = async (url, opt) => { calls.push({ url, body: JSON.parse(opt.body) }); return new Response(JSON.stringify({ ok: true, ts: '111.222', channel: 'CFAKE' })); };
+  assert.strictEqual((await handleCoachAlert(post({ text: 'x' }), env, slack)).status, 401);
+  assert.strictEqual((await handleCoachAlert(post({ key: 'wrong', text: 'x' }), env, slack)).status, 401);
+  assert.strictEqual(calls.length, 0);
+  let b = await (await handleCoachAlert(post({ key: 'fake-key', text: 'Plan check: Fake One', blocks: [], channel: 'CELSEWHERE' }), env, slack)).json();
+  assert.deepStrictEqual(b, { ok: true, ts: '111.222', channel: 'CFAKE' });
+  assert.ok(/chat\.postMessage$/.test(calls[0].url) && calls[0].body.channel === 'CFAKE' && !('ts' in calls[0].body), 'a new post, always the coaches channel');
+  b = await (await handleCoachAlert(post({ key: 'fake-key', ts: '111.222', text: 'Plan check (updated)' }), env, slack)).json();
+  assert.ok(b.ok && /chat\.update$/.test(calls[1].url) && calls[1].body.ts === '111.222', 'a rewrite in place');
+  const failing = async () => new Response(JSON.stringify({ ok: false, error: 'message_not_found' }));
+  const res = await handleCoachAlert(post({ key: 'fake-key', ts: '1.2', text: 'x' }), env, failing);
+  assert.strictEqual(res.status, 502);
+  assert.strictEqual((await res.json()).error, 'message_not_found');
+  assert.strictEqual((await handleCoachAlert(post({ key: 'fake-key', text: 'x' }), (k) => (k === 'SLACK_COACH_CHANNEL' ? undefined : env(k)), slack)).status, 503);
 });
 
 test('health: key required, counts only, flags a broken feed or missing sign-in codes', async () => {
