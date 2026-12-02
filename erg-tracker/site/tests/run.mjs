@@ -2060,6 +2060,8 @@ test('slack photo: an athlete naming a teammate in the message is asked first, h
   assert.deepStrictEqual(namesInText("nora's row", names, 'Olivia Fake'), ['Nora Placeholder', 'Nora Pretend'], 'a shared first name lists both');
   assert.deepStrictEqual(namesInText('20 minute piece', names, 'Olivia Fake'), [], 'no name');
   assert.deepStrictEqual(namesInText('my row, Olivia', names, 'Olivia Fake'), [], 'her own name is not a teammate');
+  assert.deepStrictEqual(namesInText('this was a hard piece, hope it counts', ['Hope Fake', 'Nora Fake'], 'Olivia Fake'), [], 'a first name that is an ordinary word needs the full name');
+  assert.deepStrictEqual(namesInText('for Hope Fake', ['Hope Fake', 'Nora Fake'], 'Olivia Fake'), ['Hope Fake'], 'the full name still matches');
   assert.deepStrictEqual(namesInText('Mayas row', names, 'Olivia Fake'), [], 'whole words only');
 
   // no name in the message: saves for herself with one tap, as before

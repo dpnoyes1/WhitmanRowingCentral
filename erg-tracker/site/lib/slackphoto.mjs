@@ -246,6 +246,7 @@ async function activeNames(envFn, fetchImpl, deps) {
  * Athlete names written in a photo's message text (David, 2026-12-02). A full name wins; otherwise a first name
  * written as a whole word matches every other athlete with it. The sender herself is never a match. [] when none.
  */
+const COMMON_WORDS = new Set(['will', 'grace', 'hope', 'joy', 'faith', 'dawn', 'rose', 'may', 'april', 'june', 'summer', 'harmony', 'destiny', 'bay', 'ivy', 'eve', 'sky', 'star', 'rain']);
 export function namesInText(text, names, selfName) {
   const cap = ` ${norm(text)} `;
   if (cap.trim() === '') return [];
@@ -253,7 +254,8 @@ export function namesInText(text, names, selfName) {
   const others = names.filter((n) => norm(n) !== self);
   const full = others.filter((n) => cap.includes(` ${norm(n)} `));
   if (full.length) return full.slice(0, 4);
-  const first = others.filter((n) => { const f = norm(n).split(' ')[0]; return f.length >= 3 && cap.includes(` ${f} `); });
+  // A first name that is also an ordinary word ("will", "grace", "hope") only counts as part of the full name.
+  const first = others.filter((n) => { const f = norm(n).split(' ')[0]; return f.length >= 3 && !COMMON_WORDS.has(f) && cap.includes(` ${f} `); });
   return first.slice(0, 4);
 }
 
@@ -350,6 +352,7 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
     }
     if (!items.length) return { status: 'none_readable' };
     await store.delete('datewait:' + user);
+    await store.delete('tm:' + user);   // a new photo replaces any "Save this for X?" still waiting on an older one
     // One photo keeps the old single slot; several wait together and become one card each when the athlete is known.
     await store.set('pending:' + user, several ? { at: Date.now(), multi: items } : items[0]);
     if (who.role === 'athlete') {   // herself, unless the message names another athlete: then ask first (David, 2026-12-02)
@@ -476,7 +479,7 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
 
   if (/^photo_tm_|^photo_cancel_tm$/.test(id)) {   // "Save this for <name>?" (a name in an athlete's message)
     const ask = await store.get('tm:' + payload.user.id);
-    if (!ask) { await sendReply(envFn, fetchImpl, payload, note('That question was already answered. Send the photo again.')); return { status: 'gone' }; }
+    if (!ask) { await sendReply(envFn, fetchImpl, payload, note('That question has expired or was already answered. Send the photo again.')); return { status: 'gone' }; }
     await store.delete('tm:' + payload.user.id);
     const say = (t, b) => dmBlocks(envFn, fetchImpl, payload.user.id, t, b);
     if (id === 'photo_cancel_tm') {

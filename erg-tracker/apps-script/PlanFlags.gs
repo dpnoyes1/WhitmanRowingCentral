@@ -258,14 +258,15 @@ function planDedupeItems_(items) {
 function planFlagDetails_(hit, byEntry) {
   var ids = {};
   hit.forEach(function (x) { ids[x.e['Entry ID']] = true; });
-  var parts = hit.map(function (x) { return planFlagDetail(x.e, byEntry[x.e['Entry ID']] || [], x.pieces); });
+  var filled = function (e) { return /left the last piece out/.test(String(e['Coach note'] || '')) ? '\n_One piece was added from the Logbook totals (Concept2 left it out of its list)._' : ''; };
+  var parts = hit.map(function (x) { return planFlagDetail(x.e, byEntry[x.e['Entry ID']] || [], x.pieces) + filled(x.e); });
   var seen = {};
   hit.forEach(function (x) {
     (x.also || []).forEach(function (a) {
       var id = a.e['Entry ID'];
       if (ids[id] || seen[id]) return;
       seen[id] = true;
-      parts.push('_Already reviewed:_\n' + planFlagDetail(a.e, byEntry[id] || [], x.pieces));
+      parts.push('_Already reviewed:_\n' + planFlagDetail(a.e, byEntry[id] || [], x.pieces) + filled(a.e));
     });
   });
   return parts.join('\n\n').slice(0, 2400);
@@ -543,10 +544,13 @@ function sweepPlanFlags() {
   try {
     var squads = {};
     readObjects_(TABS.ROSTER).forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
-    moveExtrasToOyo_(squads);
-    clearStaleAutoFlags_(squads);
+    // One read of Entries, Intervals and Settings serves all three steps; they are read again only after a step wrote.
+    var data = { entries: readObjects_(TABS.ENTRIES), intervals: readObjects_(TABS.INTERVALS), inp: planInputs_() };
+    var reload = function () { data.entries = readObjects_(TABS.ENTRIES); data.intervals = readObjects_(TABS.INTERVALS); };
+    if (moveExtrasToOyo_(squads, data)) reload();
+    if (clearStaleAutoFlags_(squads, data)) reload();
     return runPlanFlags_(function (posted) {
-      return pendingPlanFlags(readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS), squads, planInputs_(), new Date(), posted);
+      return pendingPlanFlags(data.entries, data.intervals, squads, data.inp, new Date(), posted);
     });
   } finally {
     lock.releaseLock();
@@ -559,10 +563,10 @@ function sweepPlanFlags() {
  * log (Who = Plan check), and one short note goes to the coach channel because the original alert still has its buttons.
  * The caller holds the script lock. Never throws, so the flags still run.
  */
-function clearStaleAutoFlags_(squads) {
+function clearStaleAutoFlags_(squads, data) {
   try {
-    var entries = readObjects_(TABS.ENTRIES);
-    var ids = planStaleAutoFlags(entries, readObjects_(TABS.INTERVALS), squads, planInputs_(), new Date());
+    data = data || { entries: readObjects_(TABS.ENTRIES), intervals: readObjects_(TABS.INTERVALS), inp: planInputs_() };
+    var ids = planStaleAutoFlags(data.entries, data.intervals, squads, data.inp, new Date());
     var cleared = [];
     ids.forEach(function (id) {
       var entry = entryRowById_(id);
@@ -571,7 +575,7 @@ function clearStaleAutoFlags_(squads) {
       var line = entry.Athlete + ', ' + planFlagDay_(entry.Date);
       if (cleared.indexOf(line) < 0) cleared.push(line);
     });
-    if (!cleared.length) return;
+    if (!cleared.length) return false;
     SpreadsheetApp.flush();
     var hook = PropertiesService.getScriptProperties().getProperty(SLACK_WEBHOOK_PROP);
     if (hook) {
@@ -580,8 +584,10 @@ function clearStaleAutoFlags_(squads) {
         payload: JSON.stringify({ text: ':white_check_mark: Plan check cleared (later entries made the workout complete, counted as Completed): ' + cleared.join('; ') + '.' })
       });
     }
+    return true;
   } catch (err) {
     logChange_({ Who: 'plan check', Tab: TABS.ENTRIES, Note: 'CLEAR FLAGS ERROR: ' + err.message });
+    return true;
   }
 }
 
@@ -590,9 +596,10 @@ function clearStaleAutoFlags_(squads) {
  * "Extra work, OYO", a Coach note, each change in the Change log (Who = Plan check). No Slack message (David,
  * 2026-11-21: quiet). The caller holds the script lock. Never throws, so the flags still run.
  */
-function moveExtrasToOyo_(squads) {
+function moveExtrasToOyo_(squads, data) {
   try {
-    var extras = planExtras(readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS), squads, planInputs_(), new Date());
+    data = data || { entries: readObjects_(TABS.ENTRIES), intervals: readObjects_(TABS.INTERVALS), inp: planInputs_() };
+    var extras = planExtras(data.entries, data.intervals, squads, data.inp, new Date());
     extras.forEach(function (x) {
       var entry = entryRowById_(x.entryId);
       if (!entry || String(entry['Session type']) !== 'Practice') return;
@@ -603,8 +610,10 @@ function moveExtrasToOyo_(squads) {
       }, 'Plan check', 'extra work at practice, counted as OYO');
     });
     if (extras.length) SpreadsheetApp.flush();
+    return extras.length > 0;
   } catch (err) {
     logChange_({ Who: 'plan check', Tab: TABS.ENTRIES, Note: 'EXTRA WORK CHECK ERROR: ' + err.message });
+    return true;
   }
 }
 
