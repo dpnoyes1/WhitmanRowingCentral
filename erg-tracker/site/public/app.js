@@ -5,7 +5,7 @@
 
 import { loadPractice } from './practice.mjs';
 import { openPlan } from './plan.mjs';
-import { openLogMine } from './logmine.mjs';
+import { openLogMine, fmtMin } from './logmine.mjs';
 import { shrinkPhoto } from './photo.mjs';
 import { openLineups } from './lineups.mjs';
 import { KEY as BACK_KEY, navStep, snapshot, backTarget, clampScroll } from './backstack.mjs';
@@ -28,11 +28,6 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } }
 };
 const fmtNum = (n) => (n === null || n === undefined ? '–' : Math.round(n).toLocaleString('en-US'));
-const fmtMin = (m) => {
-  if (m === null || m === undefined) return '–';
-  const h = Math.floor(m / 60), r = Math.round(m % 60);
-  return h ? `${h}h ${String(r).padStart(2, '0')}m` : `${r}m`;
-};
 const fmtTime = (s) => {
   if (s === null || s === undefined || s === '') return '';
   const t = Math.round(s * 10) / 10, m = Math.floor(t / 60), sec = t - m * 60;
@@ -1577,7 +1572,7 @@ async function showCompletion() {
   const open = rows.reduce((n, r) => n + r.cells.filter((c) => c === 'P').length, 0);
   app.innerHTML = `${staleNote(v.meta)}<div class="head"><div><h1>Attendance</h1></div></div>
     <div class="tiles">${tile('Team Present', planned ? Math.round((100 * present) / planned) + '%' : '–')}${mine ? tile('Your Make-Ups Open', own ? own.cells.filter((c) => c === 'P').length : 0) : `${tile('Under 80%', low)}${tile('Make-Ups Open', open)}`}</div>
-    <div class="card att"><div class="legend">${['F', 'M', 'U', 'O', 'N'].map((k) => `<span><span class="ad ad-${k}"></span> ${k === 'N' ? 'No session' : name[k]}</span>`).join('')}</div>
+    <div class="card att"><div class="legend">${['F', 'M', 'U', 'P', 'O', 'N'].map((k) => `<span><span class="ad ad-${k}"></span> ${k === 'N' ? 'No session' : k === 'P' ? 'Make-up open' : name[k]}</span>`).join('')}</div>
       <div class="att-head"><span>${mine ? '' : 'Athlete (sorted by %)'}</span><span>Last ${v.dates.length} practices, oldest to newest</span><span>Season attendance</span></div>
       ${rows.map((r) => `<div class="att-row${r.id === mine ? ' me' : ''}"><a class="nm" href="#/athlete/${encodeURIComponent(r.id)}">${esc(r.name)}${r.id === mine ? ' (you)' : ''}</a>
         <span class="att-dots${v.dates.length >= 15 ? ' full' : ''}">${r.cells.map((c, i) => dot(c, v.dates[i])).join('')}</span>

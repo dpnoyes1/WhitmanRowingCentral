@@ -98,6 +98,7 @@ TEXT_COLUMNS[TABS.SQUAD_HISTORY] = ['School year'];
 TEXT_COLUMNS[TABS.RACES] = ['Time', '1st time', '2nd time', '3rd time'];
 TEXT_COLUMNS[TABS.WORKOUTS] = ['Workout ID', 'Work', 'Rest', 'Start every', 'Rate', 'Pace target'];
 TEXT_COLUMNS[TABS.SCHEDULE] = ['Workout ID'];
+TEXT_COLUMNS[TABS.ENTRIES] = ['Main set'];
 TEXT_COLUMNS[TABS.LOGBOOK_RAW] = ['Result ID', 'JSON'];
 
 /**

@@ -18,7 +18,7 @@ import { handleAttendanceMark } from '../functions/attendance-mark.mjs';
 import { handleLogMine } from '../functions/logmine.mjs';
 import { handleRunPhoto, fillFromRead } from '../functions/runphoto.mjs';
 import { estimateHrFromZones, parseHeartRate, RUN_PHOTO_CHECK, compareRun, parseSpelledTime, distanceMeters, normalizeRunRead, parsePace, readRunScreen } from '../lib/runscreen.mjs';
-import { NO_DISTANCE, autoClock, paceText, parseDuration } from '../public/logmine.mjs';
+import { NO_DISTANCE, autoClock, paceText, parseDuration, fmtMin } from '../public/logmine.mjs';
 import { parseNL, buildPieces, previewOf, fromPieces } from '../public/plan.mjs';
 import * as BK from '../public/backstack.mjs';
 import { handlePassword } from '../functions/password.mjs';
@@ -3656,6 +3656,13 @@ test("1' test: site stats and Slack shapes", () => {
   assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 330 }], '1 min Test'), '1min');
   assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 330 }], '1 min'), '', 'no "test" in the title');
   assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 61, meters: 330 }], 'Test'), '');
+});
+
+test('fmtMin rounds before splitting hours and minutes', () => {
+  assert.strictEqual(fmtMin(359.6), '6h 00m');
+  assert.strictEqual(fmtMin(65), '1h 05m');
+  assert.strictEqual(fmtMin(42.4), '42m');
+  assert.strictEqual(fmtMin(null), '–');
 });
 
 for (const [name, fn] of tests) {

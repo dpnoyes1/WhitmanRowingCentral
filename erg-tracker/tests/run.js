@@ -2268,6 +2268,11 @@ test('plan check judges the whole day per workout (David, 2026-11-23)', () => {
   // A Main set the Sheet turned into a time of day reads as typed.
   assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 30, 20, 0, 0)), '20:00');
   assert.strictEqual(g.planMainSetText_('4x15:00'), '4x15:00');
+  // Typed "30:00" / "40:00" roll into the next day; the day part comes back.
+  assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 31, 6, 0, 0)), '30:00');
+  assert.strictEqual(g.planMainSetText_(new Date(1899, 11, 31, 16, 0, 0)), '40:00');
+  assert.strictEqual(g.planMainSetText_(new Date(1900, 0, 1, 12, 0, 0)), '60:00');
+  assert.ok(g.TEXT_COLUMNS[g.TABS.ENTRIES].indexOf('Main set') >= 0, 'Main set is a plain-text column');
 });
 
 test('midnight "Not logged" alerts are batched; a Logbook test note goes to the coaches (David, 2026-11-23)', () => {
