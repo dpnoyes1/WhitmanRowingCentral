@@ -16,7 +16,7 @@ import { handleWorkouts, cleanWorkoutBody } from '../functions/workouts.mjs';
 import { handleLog } from '../functions/log.mjs';
 import { handleAttendanceMark } from '../functions/attendance-mark.mjs';
 import { handleLogMine } from '../functions/logmine.mjs';
-import { handleRunPhoto, fillFromRead } from '../functions/runphoto.mjs';
+import { handleRunPhoto, fillFromRead, suggestActivity } from '../functions/runphoto.mjs';
 import { estimateHrFromZones, parseHeartRate, RUN_PHOTO_CHECK, compareRun, parseSpelledTime, distanceMeters, normalizeRunRead, parsePace, readRunScreen } from '../lib/runscreen.mjs';
 import { NO_DISTANCE, autoClock, paceText, parseDuration, fmtMin } from '../public/logmine.mjs';
 import { parseNL, buildPieces, previewOf, fromPieces } from '../public/plan.mjs';
@@ -1569,6 +1569,8 @@ test('run photo for Log activity: fills distance and time, athletes only, 404 wh
   assert.strictEqual(out.status, 'unread');
   assert.deepStrictEqual(fillFromRead({ meters: 5000, unit: 'km', movingS: 1500, flags: [] }), { dist: '5', unit: 'km', time: '25:00', hr: '', hrEstimated: false, flags: [], person: '', activity: '' });
   assert.strictEqual(fillFromRead({ meters: null, movingS: 2434, avgHr: 103, flags: [] }).hr, '103');
+  // Leni, 2026-12-02: a bike screenshot must point the form at Bike, not leave the default Run.
+  assert.deepStrictEqual(['Cycling', 'Indoor Ride', 'Spin', 'Pool Swim', 'Stair Climber', 'Elliptical', 'Run', 'Treadmill', 'Walk', '', null].map(suggestActivity), ['Bike', 'Bike', 'Bike', 'Swim', 'Stair stepper', 'Elliptical', '', '', '', '', '']);
 });
 
 test('run photo average heart rate: Garmin and Strava examples (fake values), max/blank/odd text dropped', () => {
