@@ -94,8 +94,11 @@ function photoSplitPaces_(e) {
   if (!m) return null;
   var parts = m[1].split(','), paces = [];
   for (var j = 0; j < parts.length; j++) {
-    var sec = parseTime(parts[j].trim());
-    if (!(sec > 0)) return null;   // a "?" or an unreadable row: no splits to compare
+    // A "?" or an unreadable row: no splits to compare. parseTime throws on "?" (Dec 2: every Logbook save and the
+    // plan-check sweep failed with 'Not a time: "?"' once a photo note held a "?" split), so it is caught here.
+    var sec;
+    try { sec = parseTime(parts[j].trim()); } catch (err) { return null; }
+    if (!(sec > 0)) return null;
     paces.push(sec);
   }
   return paces.length ? paces : null;

@@ -2495,4 +2495,12 @@ test('plan check: practice-end hold, coach-decided days, one alert per day, 7-da
   assert.deepStrictEqual(close([Object.assign(autoE('S6', D(2026, 11, 1)), { Status: 'Modified' })], at), [], 'only Completed entries');
   assert.deepStrictEqual(Array.from(g.planAlertStale_({ a: { at }, b: { at: at - 22 * 86400000 }, c: {} }, at)), ['b', 'c']);
 });
+test('photo splits: a "?" split in a note means no splits, never an error (Dec 2 Logbook outage)', () => {
+  assert.strictEqual(g.photoSplitPaces_({ 'Coach note': 'Read from photo | Splits: 1:52.0, ?, 1:53.1' }), null);
+  assert.strictEqual(g.photoSplitPaces_({ 'Coach note': 'Splits: ?' }), null);
+  assert.deepStrictEqual(Array.from(g.photoSplitPaces_({ 'Coach note': 'Splits: 1:52.0, 1:53.1' })), [112, 113.1]);
+  // The same-workout test and the plan check's copy removal survive such a note.
+  const e = (id, src, note) => ({ e: { 'Entry ID': id, Source: src, 'Coach note': note }, ivs: [{ 'Entry ID': id, 'Interval #': 1, 'Work s': 1200, 'Work m': 4800 }], i: 0, t: 0 });
+  assert.strictEqual(g.planDedupeItems_([e('L1', 'Logbook', 'Splits: 2:05.0, 2:05.0'), e('P1', 'Slack', 'Splits: 2:05.0, ?')]).length, 1);
+});
 console.log(`${passed} tests passed`);
