@@ -29,7 +29,7 @@ import { handleHealth } from '../functions/health.mjs';
 import { handleSlackAction } from '../functions/slack-background.mjs';
 import { handleSlack } from '../functions/slack.mjs';
 import { callSheet as callSheetBusyTest } from '../lib/slack.mjs';
-import { handlePhotoEvent, handlePhotoButton, benchmarkShape, resolveName } from '../lib/slackphoto.mjs';
+import { handlePhotoEvent, handlePhotoButton, benchmarkShape, resolveName, namesInText } from '../lib/slackphoto.mjs';
 import * as SL from '../lib/slacklog.mjs';
 import * as SLB from '../lib/slacklogbook.mjs';
 import { createHmac } from 'node:crypto';
@@ -2023,6 +2023,93 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   w = world();
   assert.strictEqual((await handlePhotoEvent(photoMsg({ files: [{ mimetype: 'image/heic' }] }), env, w.deps)).status, 'bad_file');
   assert.deepStrictEqual(await handlePhotoEvent({ type: 'message', channel_type: 'im', bot_id: 'B1', user: 'UB' }, env, world().deps), { ignored: 'not a person message' });
+});
+
+
+test('slack photo: an athlete naming a teammate in the message is asked first, her own photos stay quick', async () => {
+  const env = (k) => ({ SLACK_SIGNING_SECRET: 'fake-secret', SLACK_BOT_TOKEN: 'xoxb-FAKE', FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key', ANTHROPIC_API_KEY: 'fake-ai-key' })[k];
+  const seg = (marker, body) => Buffer.concat([Buffer.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff]), Buffer.from(body)]);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xc0, 'frame'), Buffer.from([0xff, 0xda, 0x00, 0x04, 0x01, 0x02, 0x11, 0x22, 0xff, 0xd9])]);
+  const piece = (time, meters, split) => ({ time, meters, split, rate: 24 });
+  const single = { title: '1500m', date: '', split_label: '/500m', total: { time: '6:00.0', meters: 1500, avg_split: '2:00.0', avg_rate: 24 }, total_time_incl_rest: '', rest_meters: null,
+    meters_column: 'cumulative', pieces: [piece('2:00.0', 500, '2:00.0'), piece('2:00.0', 1000, '2:00.0'), piece('2:00.0', 1500, '2:00.0')], flags: [] };
+  const names = ['Olivia Fake', 'Nora Dodge', 'Nora Pretend', 'Maya Sample'];
+  const world = () => {
+    const calls = []; const store = new Map();
+    const fake = { get: async (k) => store.get(k) || null, set: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k) => { store.delete(k); } };
+    const deps = { today: '2026-10-28', store: fake, athleteNames: async () => names, makeCopy: async () => ({ bytes: Buffer.from('c') }), fetchImpl: async (url, init) => {
+      const body = init && init.body ? JSON.parse(init.body) : null;
+      calls.push({ url, body });
+      if (url === 'https://script.example/exec') {
+        if (body.action === 'slack-access') return Response.json(body.athleteName && !body.forTeammate && body.athleteName !== 'Olivia Fake' ? { status: 'not_yourself' } : { status: 'ok', role: 'athlete', athlete: body.athleteName || 'Olivia Fake' });
+        return Response.json({ status: 'ok', athlete: body.athlete, flagged: false });
+      }
+      if (url === 'https://files.slack.example/p.jpg') return new Response(jpeg, { status: 200 });
+      if (url === 'https://api.anthropic.com/v1/messages') return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(single) }], usage: { input_tokens: 1, output_tokens: 1 } });
+      return Response.json({ ok: true });
+    } };
+    const dms = () => calls.filter((c) => c.url === 'https://slack.com/api/chat.postMessage').map((c) => c.body).filter((b) => !/^:eyes: Got your photo/.test(b.text));
+    return { calls, store, deps, dms };
+  };
+  const photoMsg = (text) => ({ type: 'message', channel_type: 'im', subtype: 'file_share', user: 'UO1', text, files: [{ mimetype: 'image/jpeg', url_private_download: 'https://files.slack.example/p.jpg' }] });
+  const press = (id) => ({ type: 'block_actions', user: { id: 'UO1', name: 'olivia' }, response_url: 'https://hooks.slack.example/r', channel: { id: 'D1' }, message: { ts: '1.2', text: 'q' }, actions: [{ action_id: id, value: 'tm' }] });
+  const saves = (w) => w.calls.filter((c) => c.body && c.body.action === 'slack-photo').map((c) => c.body);
+
+  assert.deepStrictEqual(namesInText('for Nora Dodge please', names, 'Olivia Fake'), ['Nora Dodge'], 'full name wins');
+  assert.deepStrictEqual(namesInText("nora's row", names, 'Olivia Fake'), ['Nora Dodge', 'Nora Pretend'], 'a shared first name lists both');
+  assert.deepStrictEqual(namesInText('20 minute piece', names, 'Olivia Fake'), [], 'no name');
+  assert.deepStrictEqual(namesInText('my row, Olivia', names, 'Olivia Fake'), [], 'her own name is not a teammate');
+  assert.deepStrictEqual(namesInText('Mayas row', names, 'Olivia Fake'), [], 'whole words only');
+
+  // no name in the message: saves for herself with one tap, as before
+  let w = world();
+  let out = await handlePhotoEvent(photoMsg('steady row'), env, w.deps);
+  assert.strictEqual(out.status, 'card');
+  assert.strictEqual(out.athlete, 'Olivia Fake');
+
+  // one match: asks, "Yes" saves at once for her, the Sheet is told it is for a teammate
+  w = world();
+  out = await handlePhotoEvent(photoMsg('this is Nora Dodge'), env, w.deps);
+  assert.strictEqual(out.status, 'ask_teammate');
+  const q = w.dms()[0];
+  assert.ok(/Save this photo for \*Nora Dodge\*/.test(q.text), q.text);
+  assert.deepStrictEqual(q.blocks[1].elements.map((b) => b.action_id), ['photo_tm_0', 'photo_tm_self', 'photo_cancel_tm']);
+  assert.strictEqual(saves(w).length, 0, 'nothing saved before she answers');
+  out = await handlePhotoButton(press('photo_tm_0'), env, w.deps);
+  assert.strictEqual(out.status, 'ok');
+  assert.strictEqual(out.picked, 'Nora Dodge');
+  assert.strictEqual(saves(w).length, 1, 'one tap saves');
+  assert.strictEqual(saves(w)[0].athlete, 'Nora Dodge');
+  assert.strictEqual(saves(w)[0].forTeammate, true);
+  assert.strictEqual(saves(w)[0].slackUserId, 'UO1');
+  assert.ok(w.calls.some((c) => c.body && c.body.action === 'slack-access' && c.body.athleteName === 'Nora Dodge' && c.body.forTeammate === true));
+
+  // "No, save for me" saves for herself, not as a teammate
+  w = world();
+  await handlePhotoEvent(photoMsg('Nora Dodge'), env, w.deps);
+  out = await handlePhotoButton(press('photo_tm_self'), env, w.deps);
+  assert.strictEqual(out.status, 'card');
+  assert.strictEqual(out.athlete, 'Olivia Fake');
+  assert.ok(!saves(w).length && !w.calls.some((c) => c.body && c.body.forTeammate), 'her own card, no teammate flag');
+  out = await handlePhotoButton(press('photo_tm_self'), env, w.deps);
+  assert.strictEqual(out.status, 'gone', 'answered once');
+
+  // a shared first name: pick list; typing instead of tapping is told to tap
+  w = world();
+  out = await handlePhotoEvent(photoMsg('nora'), env, w.deps);
+  assert.ok(/Which athlete is it for/.test(w.dms()[0].text));
+  assert.deepStrictEqual(w.dms()[0].blocks[1].elements.map((b) => b.text.text), ['Nora Dodge', 'Nora Pretend', 'No, save for me', 'Cancel']);
+  out = await handlePhotoEvent({ type: 'message', channel_type: 'im', user: 'UO1', text: 'Nora Pretend' }, env, w.deps);
+  assert.strictEqual(out.status, 'waiting_teammate');
+  out = await handlePhotoButton(press('photo_tm_1'), env, w.deps);
+  assert.strictEqual(saves(w)[0].athlete, 'Nora Pretend');
+
+  // Cancel drops the photo
+  w = world();
+  await handlePhotoEvent(photoMsg('Nora Dodge'), env, w.deps);
+  out = await handlePhotoButton(press('photo_cancel_tm'), env, w.deps);
+  assert.strictEqual(out.status, 'cancelled');
+  assert.ok(!w.store.has('pending:UO1') && !saves(w).length);
 });
 
 test('slack photo: several photos in one message give one card each, saved separately (David, 2026-11-20)', async () => {

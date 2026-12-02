@@ -21,11 +21,12 @@ var SLACK_LOG_STATUSES = { full: STATUSES.FULL, modified: STATUSES.MODIFIED, out
  * Who may log and for whom. A Slack ID in coachIds may log for any active
  * Roster athlete, found by the typed name (case and extra spaces ignored). Any
  * other Slack ID that is the Slack member ID of an active Roster row is that
- * athlete and may log only for herself: the name is optional, and a different
- * name is refused. Returns { status: 'not_allowed' |
+ * athlete and logs for herself: the name is optional, and a different name is
+ * refused unless forTeammate is true (she confirmed a named teammate, David
+ * 2026-12-02), which then needs an active Roster name and answers by = her name. Returns { status: 'not_allowed' |
  * 'unknown_name' | 'not_yourself' | 'ok', role: 'coach' | 'athlete', athlete }.
  */
-function slackLogAccess_(roster, coachIds, slackUserId, athleteName) {
+function slackLogAccess_(roster, coachIds, slackUserId, athleteName, forTeammate) {
   var id = String(slackUserId || '').trim();
   if (!id) return { status: 'not_allowed' };
   var norm = function (v) { return String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); };
@@ -40,7 +41,16 @@ function slackLogAccess_(roster, coachIds, slackUserId, athleteName) {
   }
   var self = slackAthleteFor_(roster, id);
   if (!self) return { status: 'not_allowed' };
-  if (want && norm(self.Name) !== want) return { status: 'not_yourself', role: 'athlete' };
+  if (want && norm(self.Name) !== want) {
+    // A named teammate (David, 2026-12-02): ErgBot asked the sender "Save this for X?" and she tapped yes (the Slack function sets forTeammate).
+    // Only an active Roster athlete can be named; Entered by stays the sender so coaches can see who logged it.
+    if (forTeammate !== true) return { status: 'not_yourself', role: 'athlete' };
+    for (var j = 0; j < roster.length; j++) {
+      var t = roster[j];
+      if (t.Name && isActive_(t.Active) && norm(t.Name) === want) return { status: 'ok', role: 'athlete', athlete: t, by: String(self.Name).trim() };
+    }
+    return { status: 'unknown_name', role: 'athlete' };
+  }
   return { status: 'ok', role: 'athlete', athlete: self };
 }
 
@@ -185,7 +195,7 @@ function processSlackAccess_(body) {
   var coaches = slackCoachIds_(getSettings());
   var id = String(body.slackUserId || '').trim();
   if (!body.athleteName && coaches.indexOf(id) >= 0) return { status: 'ok', role: 'coach' };
-  var access = slackLogAccess_(roster, coaches, id, body.athleteName);
+  var access = slackLogAccess_(roster, coaches, id, body.athleteName, body.forTeammate === true);
   return access.status === 'ok' ? { status: 'ok', role: access.role, athlete: String(access.athlete.Name).trim() } : { status: access.status };
 }
 
@@ -196,7 +206,7 @@ function processSlackAccess_(body) {
  * like one and it isn't the coach's own. Otherwise ''.
  */
 function slackFyiTarget_(role, athleteRow, coachSlackId) {
-  if (role !== 'coach') return '';
+  if (role !== 'coach' && role !== 'teammate') return '';
   var id = String(athleteRow['Slack member ID'] || '').trim();
   return /^[UW][A-Z0-9]{2,}$/.test(id) && id !== String(coachSlackId || '').trim() ? id : '';
 }
@@ -232,7 +242,7 @@ var SLACK_SAVE_LOCK_MS = 30000;
 function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
   try {
     var roster = readObjects_(TABS.ROSTER);
-    var access = slackLogAccess_(roster, slackCoachIds_(getSettings()), body.slackUserId, typedName);
+    var access = slackLogAccess_(roster, slackCoachIds_(getSettings()), body.slackUserId, typedName, body.forTeammate === true);
     if (access.status !== 'ok') return { out: { status: access.status } };
     var athlete = access.athlete;
     if (dedupe && alreadyProcessed_(rid)) return { out: { status: 'duplicate' } };
@@ -240,7 +250,7 @@ function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
       var asked = hooks.beforeParse(athlete);   // e.g. a photo asks "Make-up or OYO?" before anything is saved
       if (asked) return { out: asked };
     }
-    var result = parseSubmission(makeAnswers(String(athlete.Name).trim(), access.role === 'coach' ? 'Coach ' + (body.slackName || 'via Slack') : String(athlete.Name).trim()), {
+    var result = parseSubmission(makeAnswers(String(athlete.Name).trim(), access.role === 'coach' ? 'Coach ' + (body.slackName || 'via Slack') : (access.by || String(athlete.Name).trim())), {
       submittedAt: new Date(), responseId: rid, athleteIds: athleteIdByName_(), newId: newId_, parseDate: parseFormDate_
     });
     result.entry.Source = 'Slack';
@@ -261,7 +271,7 @@ function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
     return {
       out: { status: 'ok', entryId: e['Entry ID'], athlete: String(athlete.Name).trim(), sessionType: e['Session type'], entryStatus: e.Status,
         activity: e.Activity || '', pieces: result.intervals.length, flagged: false, athleteWarnings: athleteIncompleteMsgsOn_(getSettings()), test: result.benchmark ? result.benchmark.Test : '',
-        notifySlackId: slackFyiTarget_(access.role, athlete, body.slackUserId), by: e['Entered by'] },
+        notifySlackId: slackFyiTarget_(access.by ? 'teammate' : access.role, athlete, body.slackUserId), by: e['Entered by'] },
       saved: { result: result, squads: squads }
     };
   } catch (err) {

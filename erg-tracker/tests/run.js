@@ -1587,6 +1587,15 @@ test('slack /log: coach or own-Roster access, pieces box, modal values parse lik
   assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Kim Lee').status, 'not_yourself', 'cannot log for a teammate');
   assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UO2', '').status, 'not_allowed', 'inactive athlete');
   assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Old Athlete').status, 'not_yourself');
+  // a teammate named in the message and confirmed (David, 2026-12-02): only with forTeammate, only an active Roster name; Entered by = the sender
+  const tm = g.slackLogAccess_(roster, coaches, 'UJ1', ' kim  LEE ', true);
+  assert.deepStrictEqual([tm.status, tm.role, tm.athlete.Name, tm.by], ['ok', 'athlete', 'Kim Lee', 'Jane Smith']);
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Kim Lee', false).status, 'not_yourself', 'no flag, no teammate');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Old Athlete', true).status, 'unknown_name', 'inactive teammate');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Nobody Here', true).status, 'unknown_name');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UO2', 'Kim Lee', true).status, 'not_allowed', 'inactive sender still refused');
+  assert.strictEqual(g.slackLogAccess_(roster, coaches, 'UJ1', 'Jane Smith', true).by, undefined, 'her own name is just herself');
+  assert.strictEqual(g.slackFyiTarget_('teammate', { 'Slack member ID': 'UK3' }, 'UJ1'), 'UK3', 'the named teammate gets the FYI');
 
   // FYI DM target: only when a coach logged, a real Slack ID, not the coach herself
   assert.strictEqual(g.slackFyiTarget_('coach', { 'Slack member ID': ' UJ1 ' }, 'UC1'), 'UJ1');
