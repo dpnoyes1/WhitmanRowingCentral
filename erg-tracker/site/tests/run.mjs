@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as S from '../lib/stats.mjs';
-import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, totalMinutesView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView } from '../lib/views.mjs';
+import { teamTestsRun, lineupsView, OYO_OVERREACH_PCT, missedNotMadeUp, teamView, teamSplitsView, athleteView, workoutView, leaderboardsView, starsView, oyoView, totalMinutesView, weekView, comingMonday, insightsView, completionView, markDays, activeRowers, balanceView, notLoggedView } from '../lib/views.mjs';
 import * as A from '../lib/auth.mjs';
 import { getFeed, clearFeedCache, refreshFeed, refreshAfterWrite, refreshIfDue } from '../lib/feed.mjs';
 import { handle } from '../functions/api.mjs';
@@ -822,6 +822,27 @@ test('week ahead: a novice does the Varsity workout when no Novice one is schedu
   assert.deepStrictEqual(weekView(both, TODAY, nov.id).days[0].sessions.map((x) => x.workout), ['N'], 'a Novice workout replaces it');
   const vars = feed.athletes.find((a) => a.squad === 'Varsity' && a.active);
   assert.deepStrictEqual(weekView(both, TODAY, vars.id).days[0].sessions.map((x) => x.workout), ['V']);
+});
+
+test('not logged by day: None vs Partial, attendance rule, Out and warm-up skipped', () => {
+  const vars = feed.athletes.filter((a) => a.squad === 'Varsity' && a.active && a.role === 'Rower');
+  const nov = feed.athletes.find((a) => a.squad === 'Novice' && a.active && a.role === 'Rower');
+  const [v1, v2, v3] = vars;
+  const day = '2026-11-18', mon = '2026-11-16';
+  const mk = (squad, name, who) => ({ day, session: 'Practice', squad, workout: name, notes: '', pieces: [{ label: 'p1', notes: '' }], athletes: [], results: who.map((athleteId) => ({ athleteId })) });
+  const sessions = [mk('Varsity', 'Ergs', [v1.id]), mk('Varsity', 'Warm up', []), mk('Varsity', 'Sprints', [])];
+  const f = { ...feed, entries: [...feed.entries, { athleteId: v3.id, date: day, status: 'Out' }], weeks: [{ weekStart: mon, sessions }] };
+  const d = notLoggedView(f, day).today;
+  assert.ok(d.planned);
+  const p = d.partial.find((r) => r.id === v1.id);
+  assert.deepStrictEqual([p.done, p.missing], [['Ergs'], ['Sprints']], 'Partial names what is missing; warm-up not counted');
+  assert.ok(d.none.some((r) => r.id === v2.id), 'nothing logged = None');
+  assert.ok(![...d.none, ...d.partial].some((r) => r.id === v3.id), 'Out is not flagged');
+  assert.ok(d.none.some((r) => r.id === nov.id), 'a Novice follows the Varsity workout when there is no Novice one');
+  const vOnlyNovice = { ...f, weeks: [{ weekStart: mon, sessions: [mk('Novice', 'N', [])] }] };
+  assert.ok(![...notLoggedView(vOnlyNovice, day).today.none].some((r) => r.id === v1.id), 'Varsity not missing on a Novice-only day');
+  assert.strictEqual(notLoggedView(f, '2026-11-19').today.planned, false, 'no workout assigned = nobody flagged');
+  assert.strictEqual(notLoggedView(f, '2026-11-19').yesterday.partial.length, 1, 'Yesterday uses the day before');
 });
 
 test('week results: her own vs goal; coaches see everyone and last week', async () => {

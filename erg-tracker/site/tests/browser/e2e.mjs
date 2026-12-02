@@ -372,6 +372,19 @@ flow('lineups: priority numbers rank or share the boats, nothing pins itself, an
   await page.context().close();
 });
 
+flow('team: Not Logged Yet switches Today, Yesterday and Week, a row opens to show what is missing', async ({ browser, server }) => {
+  const page = await newPage(browser, 390);
+  await signInCoach(page, server.url, '#/team');
+  await page.waitForSelector('.nl-card');
+  await page.click('[data-nl="yesterday"]');
+  await page.locator('.nl-row summary').first().click();
+  assert.match(await page.textContent('.nl-row[open] .nl-missing'), /Missing:/);
+  await page.click('[data-nl="week"]');
+  assert.equal(await page.locator('.nl-card [data-nl="week"][aria-pressed="true"]').count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing scrolls sideways');
+  await page.context().close();
+});
+
 flow('attendance: a coach changes one mark, an athlete has no way to', async ({ browser, server }) => {
   let page = await newPage(browser, 390);
   await signInCoach(page, server.url, '#/attendance');

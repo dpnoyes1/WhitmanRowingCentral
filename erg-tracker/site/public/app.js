@@ -477,6 +477,7 @@ async function showTeam() {
   const [t, wk] = await Promise.all([api('/api/team'), api('/api/week').catch(() => null)]);
   setNav('team');
   let squad = store.get(SQUAD_KEY) || 'all';
+  let nlTab = 'today';
   const render = () => {
     const g = t.groups[squad];
     const w = g.week;
@@ -498,10 +499,11 @@ async function showTeam() {
         const logs = `<div class="card"><h2>Latest Logs</h2>${recentList(t)}</div>`;
         // Athletes have no split averages, so Weekly training and Intensity sit side by side and Latest logs spans the row (David, 2026-11-16).
         // Beside Weekly training the zones list one per row, so the box fills its height (layout review, 2026-11-16).
-        if (!t.splits) return `<div class="two">${weekly}${intensity.replace('<div class="card">', '<div class="card zone-card">')}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad) : ''}${logs}`;
+        if (!t.splits) return `<div class="two">${weekly}${intensity.replace('<div class="card">', '<div class="card zone-card">')}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad, nlTab) : ''}${logs}`;
         // Coaches: Intensity is short, so it and Latest logs each take the full width (David, 2026-11-16).
-        return `<div class="two">${splitsCard(t.splits)}${weekly}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad) : ''}${intensity}${logs}`;
+        return `<div class="two">${splitsCard(t.splits)}${weekly}</div>${t.notLogged ? notLoggedCard(t.notLogged, squad, nlTab) : ''}${intensity}${logs}`;
       })()}${footer(t.meta)}`;
+    app.querySelectorAll('[data-nl]').forEach((b) => { b.onclick = () => { nlTab = b.dataset.nl; render(); }; });
     app.querySelectorAll('[data-sq]').forEach((b) => { b.onclick = () => { squad = b.dataset.sq; store.set(SQUAD_KEY, squad); render(); }; });
     wireTips(app);
     wireFooter();
@@ -526,11 +528,29 @@ function splitsCard(s) {
  * Team page: today's workout for the chosen squad (an athlete always sees
  * her own, with her targets). Nothing today: the next scheduled day this week.
  */
-/** Coaches: rowers with nothing logged yet this week, for the chosen squad. */
-function notLoggedCard(nl, squad) {
-  const list = nl.rowers.filter((r) => squad === 'all' || r.squad.toLowerCase() === squad);
-  return `<div class="card"><h2>Not Logged Yet This Week <span class="pill ${list.length ? 'warn' : 'good'}">${list.length}</span></h2>
-    ${list.length ? `<p class="small">${list.map((r) => `<a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>`).join(' · ')}</p><p class="muted small">Nothing logged since Monday ${fmtDate(nl.weekStart)}.</p>` : '<p class="muted">Everyone has logged this week.</p>'}</div>`;
+/** Coaches: who has not logged, by Today, Yesterday or Week, for the chosen squad (David, 2026-12-02). */
+function notLoggedCard(nl, squad, tab = 'today') {
+  const inSq = (r) => squad === 'all' || r.squad.toLowerCase() === squad;
+  const tabs = [['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'Week']];
+  const dayBody = (d) => {
+    if (!d.planned) return { n: 0, html: '<p class="muted">No workout assigned.</p>' };
+    const none = d.none.filter(inSq), part = d.partial.filter(inSq);
+    const row = (r, kind) => `<details class="nl-row"><summary><a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a> <span class="pill ${kind === 'none' ? 'warn' : ''}">${kind === 'none' ? 'None' : 'Partial'}</span><span class="muted small"> ${r.done.length} of ${r.planned}</span></summary>
+      <ul class="small nl-missing">${r.missing.map((m) => `<li>Missing: ${esc(m)}</li>`).join('')}${r.done.map((m) => `<li class="muted">Logged: ${esc(m)}</li>`).join('')}</ul></details>`;
+    const html = none.length || part.length ? none.map((r) => row(r, 'none')).join('') + part.map((r) => row(r, 'partial')).join('') : '<p class="muted">Everyone has logged.</p>';
+    return { n: none.length + part.length, html };
+  };
+  let n, body;
+  if (tab === 'week') {
+    const list = nl.rowers.filter(inSq);
+    n = list.length;
+    body = list.length ? `<p class="small">${list.map((r) => `<a href="#/athlete/${esc(r.id)}">${esc(r.name)}</a>`).join(' · ')}</p><p class="muted small">Nothing logged since Monday ${fmtDate(nl.weekStart)}.</p>` : '<p class="muted">Everyone has logged this week.</p>';
+  } else {
+    const d = nl[tab] ? dayBody(nl[tab]) : { n: 0, html: '' };
+    n = d.n; body = d.html;
+  }
+  return `<div class="card nl-card"><div class="ins-head"><h2>Not Logged Yet <span class="pill ${n ? 'warn' : 'good'}">${n}</span></h2>
+    <div class="seg" role="group" aria-label="Period">${tabs.map(([k, l]) => `<button type="button" data-nl="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div></div>${body}</div>`;
 }
 
 function teamTodayCard(wk, squad) {
