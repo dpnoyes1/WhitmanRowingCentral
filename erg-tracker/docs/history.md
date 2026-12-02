@@ -303,3 +303,7 @@ Same day (PR #132): the Plan builder's erg "Custom pace target (everyone sees it
 ## 2026-12-01: ErgBot "Sheet was busy" and resent photos
 
 About 40 photo saves landed 6:36-6:59 PM on 12/1. Each held the Sheet-wide lock (30 s wait) while it wrote the row, ran the plan check and copied the photo to Drive, so late saves timed out and Slack showed "Sheet was busy". Fixes: the lock is held only for the write and flush; the plan check and Drive copy run after release (the Drive link is added under a short second lock); a lock wait over 30 s now answers `busy` (it used to throw Google's HTML error page) and the Netlify function retries 4 times, 5 s apart. The same save id makes retries safe. Also: a Slack photo matching one saved in the last 30 minutes by the same athlete (meters 1%, time 1.5%, same piece count, date ignored) is not saved again (one athlete sent a photo twice, 5 minutes apart, on 12/1). Trade-off: a Logbook result arriving in the few seconds before the Drive link is added will not take that photo over. The date-confirm mix-up was user error (David), so nothing changed there.
+
+## 2026-12-01: Best Results columns match
+
+On the athlete page, This season and All time both show the result with its split and date underneath (the season column had no date and the all-time column no split). An imported result shows its school year instead of the placeholder date. Spacing checked on phone (390) and desktop (1280); no sideways scroll.

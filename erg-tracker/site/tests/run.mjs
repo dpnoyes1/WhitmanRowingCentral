@@ -418,6 +418,7 @@ test('athlete view: bests, streaks, make-ups; GMS kept in its own field', () => 
       const all = v.tests.filter((t) => t.test === b.test && t.valid).map((t) => t.result);
       const best = /min|30r20/.test(b.test) ? Math.max(...all) : Math.min(...all);
       assert.strictEqual(b.allTime.result, best);
+      [b.season, b.allTime].filter(Boolean).forEach((r) => assert.ok(/^\d{4}-\d\d$/.test(r.schoolYear) && typeof r.dateApprox === 'boolean', 'both columns can show a date or a school year'));
     });
     const { gms, gmsSummary, pacing, starKey, ...rest } = v;
     assert.ok(!/gms|"weight(lb|s)?"|weight lb|birthday|stars|nextStar/i.test(JSON.stringify(rest)), a.name);

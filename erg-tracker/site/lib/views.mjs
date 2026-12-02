@@ -166,7 +166,7 @@ export function athleteView(feed, id, today) {
     zones: roundZones(zoneMinutes(mine, addDays(monday, -7 * (ZONE_WEEKS - 1)), today)),
     bests: TESTS.filter((t) => pbs[t]).map((t) => ({
       test: t, count: pbs[t].count,
-      season: pbs[t].season && { ...testRow(pbs[t].season), id: pbs[t].season.id }, allTime: { ...testRow(pbs[t].allTime), id: pbs[t].allTime.id },
+      season: pbs[t].season && { ...bestRow(pbs[t].season, feed.settings.schoolYearStart), id: pbs[t].season.id }, allTime: { ...bestRow(pbs[t].allTime, feed.settings.schoolYearStart), id: pbs[t].allTime.id },
       rank: teamRank(t, id, feed.benchmarks, activeIds)
     })),
     tests,
@@ -393,6 +393,11 @@ export function missedNotMadeUp(record, today, makeupWindowDays) {
   const missed = record.filter((r) => !r.done && r.date >= from);
   const open = missed.filter((r) => daysBetween(r.date, today) <= makeupWindowDays).length;
   return { count: missed.length, open, overdue: missed.length - open, flag: missed.length >= MISSED_FLAG_AT };
+}
+
+// A best on the athlete page: an imported result carries a placeholder date, so it shows its school year instead (David, 2026-12-01).
+function bestRow(b, st) {
+  return { ...testRow(b), dateApprox: !!b.dateApprox, schoolYear: schoolYearLabel(b.date, st) };
 }
 
 function testRow(b) {

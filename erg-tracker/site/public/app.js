@@ -1803,14 +1803,14 @@ async function showMinutes() {
 
 function bestsTable(v) {
   if (!v.bests.length) return '<p class="empty">No 2k or 20\u2019 test yet.</p>';
-  // Split under the season result and date under the all-time result, so it fits a phone (David, 2026-10-28).
+  // Both columns show the result with its split and date underneath (David, 2026-12-01); an imported result shows its school year, not a made-up date.
   // Rank is among active rowers' all-time bests, the same as the PR boards. A Pacing link opens that test's look-back (her own page and coaches).
   const havePacing = new Set((v.pacing || []).map((p) => p.id));
   const paceLink = (r) => (r && havePacing.has(r.id) ? ` <button class="linkish small" type="button" data-pace="${esc(r.id)}">Pacing</button>` : '');
+  const cell = (r, pace = true) => (r ? `<td class="r">${fmtResult(r)}<div class="muted small">${split(r)}</div><div class="muted small">${r.dateApprox ? esc(r.schoolYear) : fmtDate(r.date, { month: '2-digit', day: '2-digit', year: '2-digit' })}${pace ? paceLink(r) : ''}</div></td>` : '<td class="r">–</td>');
   return `<div class="table-wrap"><table><tr><th>Test</th><th class="r">This season</th><th class="r">All time</th></tr>
     ${v.bests.map((b) => `<tr><td>${TEST_LABELS[b.test]}${b.rank ? `<div class="muted small">#${b.rank.pos} on team</div>` : ''}</td>
-      <td class="r">${b.season ? fmtResult(b.season) : '–'}<div class="muted small">${b.season ? split(b.season) : ''}${paceLink(b.season)}</div></td>
-      <td class="r">${fmtResult(b.allTime)}<div class="muted small">${fmtDate(b.allTime.date, { month: '2-digit', day: '2-digit', year: '2-digit' })}${b.season && b.season.id === b.allTime.id ? '' : paceLink(b.allTime)}</div></td></tr>`).join('')}
+      ${cell(b.season)}${cell(b.allTime, !(b.season && b.season.id === b.allTime.id))}</tr>`).join('')}
   </table></div>`;
 }
 
