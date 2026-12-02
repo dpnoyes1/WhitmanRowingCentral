@@ -218,15 +218,25 @@ function planWorkTotalText_(done, planned) {
 /**
  * Drops an entry that is a copy of another one logged by a different route (Dec 1: a 4x4 came from a Logbook
  * result and an ErgBot photo, so the day read "7 intervals logged, plan has 4"). Entry x is a copy of y when their
- * sources differ and x's pieces are the first pieces of y's, each within 2% in time and meters; the one with more pieces
+ * sources differ and x's pieces are the first pieces of y's, each within 0.5 s and 2 m (and the same split rows when both have them); the one with more pieces
  * is kept (the earlier one when they tie). Pure.
  */
 function planDedupeItems_(items) {
-  var near = function (a, b) { a = Number(a) || 0; b = Number(b) || 0; return Math.abs(a - b) <= 0.02 * Math.max(a, b); };
+  // The same pieces as photoSameReading_ (0.5 s and 2 m, never 2%): repeat pieces are close but they are different workouts.
   var sorted = function (x) { return x.ivs.slice().sort(function (a, b) { return Number(a['Interval #']) - Number(b['Interval #']); }); };
+  var piece = function (iv) { return { workS: iv['Work s'], workM: iv['Work m'] }; };
   var startsWith = function (a, b) {
     if (!a.length || a.length > b.length) return false;
-    for (var k = 0; k < a.length; k++) if (!near(a[k]['Work s'], b[k]['Work s']) || !near(a[k]['Work m'], b[k]['Work m'])) return false;
+    for (var k = 0; k < a.length; k++) if (!photoSamePiece_(piece(a[k]), piece(b[k]))) return false;
+    return true;
+  };
+  // Single pieces that both carry split rows (a Logbook result's splits, a photo's "Splits:" note) must agree.
+  var splitsAgree = function (x, y, a, b) {
+    if (a.length !== 1 || b.length !== 1) return true;
+    var xs = photoSplitPaces_(x.e), ys = photoSplitPaces_(y.e);
+    if (!xs || !ys) return true;
+    if (xs.length !== ys.length) return false;
+    for (var k = 0; k < xs.length; k++) if (Math.abs(xs[k] - ys[k]) > SAME_PIECE_S) return false;
     return true;
   };
   var drop = {};
@@ -234,7 +244,7 @@ function planDedupeItems_(items) {
     items.forEach(function (y, j) {
       if (i === j || drop[i] || drop[j] || String(x.e.Source || '') === String(y.e.Source || '')) return;
       var a = sorted(x), b = sorted(y);
-      if (!startsWith(a, b)) return;
+      if (!startsWith(a, b) || !splitsAgree(x, y, a, b)) return;
       if (a.length < b.length || (a.length === b.length && j < i)) drop[i] = true;
     });
   });

@@ -1763,7 +1763,8 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
   assert.ok(g.HEADERS['Entries'].indexOf('Photo link') === g.HEADERS['Entries'].indexOf('Cooldown m') + 1, 'Photo link keeps its place');
   const mine = { athleteId: 'A001', date: '2026-10-28', workS: 480, workM: 2000 };
   const twin = (over) => g.photoSameWorkout_(mine, { ...mine, ...over });
-  assert.ok(twin({}) && twin({ workS: 482.3, workM: 2008 }), 'close totals match');
+  assert.ok(twin({}) && twin({ workS: 480.3, workM: 2001 }), 'the same reading (within 0.5 s and 2 m) matches');
+  assert.ok(!twin({ workS: 482.3, workM: 2008 }), 'close totals alone are a different piece, not a copy');
   assert.ok(!twin({ workM: 2060 }) && !twin({ workS: 490 }) && !twin({ date: '2026-10-27' }) && !twin({ athleteId: 'A002' }), 'different meters, time, day or athlete');
   assert.ok(!twin({ workM: 0 }) && !twin({ workM: '' }), 'blank totals never match');
   const row = (over) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A001', Date: new Date(2026, 9, 28), 'Work s': 480.4, 'Work m': 2000, Source: 'Logbook', 'Review status': '', 'Photo link': '', ...over });
@@ -1771,6 +1772,14 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
   assert.strictEqual(g.photoFindLogbookTwin_(mine, [row({ 'Entry ID': 'E2' }), row({ 'Entry ID': 'E3' })])['Entry ID'], 'E2');
   assert.strictEqual(g.photoFindSlackTwins_(mine, [row({ Source: 'Slack' })]).length, 0, 'a Slack entry with no photo is left alone');
   assert.strictEqual(g.photoFindSlackTwins_(mine, [row({ Source: 'Slack', 'Photo link': 'https://drive.google.com/file/d/xyz/view' }), row({ Source: 'Form', 'Photo link': 'x' })]).length, 1);
+  // a Logbook 20:00 piece and a photo of a different 20:00 piece within 1% both stay; a true copy (same splits) merges
+  const lb = (over) => row({ 'Entry ID': 'L1', 'Work s': 1200, 'Work m': 4255, ...over });
+  const ph = { athleteId: 'A001', date: '2026-10-28', workS: 1201, workM: 4252, pieces: [], splits: null };
+  assert.strictEqual(g.photoFindLogbookTwin_(ph, [lb({})], []), null, 'a different 20:00 piece is not the Logbook one');
+  assert.ok(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255 }, [lb({})], []), 'the same reading is');
+  const withSplits = lb({ 'Splits JSON': JSON.stringify([{ timeS: 600, distanceM: 2127 }, { timeS: 600, distanceM: 2128 }]) });
+  assert.ok(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255, splits: [141, 141] }, [withSplits], []), 'same splits merge');
+  assert.strictEqual(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255, splits: [130, 152] }, [withSplits], []), null, 'different splits stay apart');
   // the feed carries a yes/no, never the link
   const inputs = dummyFeedInputs();
   inputs.entries.slice(0, 2).forEach((e, i) => { e['Photo link'] = i ? '' : 'https://drive.google.com/file/d/SECRETFILEID123456/view'; });
@@ -1781,21 +1790,36 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
 
 test('photos: the same photo sent again within 30 minutes is not saved twice', () => {
   const now = new Date(2026, 11, 1, 18, 45).getTime();
-  const mine = { athleteId: 'A901', workS: 300, workM: 1200, intervals: 1 };
-  const row = (over) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A901', 'Submitted at': new Date(now - 5 * 60000), Date: new Date(2026, 11, 1), 'Work s': 300.2, 'Work m': 1204, Intervals: 1, Source: 'Slack', 'Review status': '', ...over });
-  const hit = (over, m) => g.photoFindRecentResend_(m || mine, [row(over)], now);
-  assert.ok(hit({}), 'same totals 5 minutes apart');
+  const mine = { athleteId: 'A901', workS: 300, workM: 1200, pieces: [], splits: null };
+  const row = (over) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A901', 'Submitted at': new Date(now - 5 * 60000), Date: new Date(2026, 11, 1), 'Work s': 300.2, 'Work m': 1201, Source: 'Slack', 'Review status': '', ...over });
+  const hit = (over, m, iv) => g.photoFindRecentResend_(m || mine, [row(over)], now, iv || []);
+  assert.ok(hit({}), 'same reading 5 minutes apart');
   assert.ok(hit({ Date: new Date(2026, 10, 30) }), 'the chosen date is ignored');
   assert.ok(hit({ 'Submitted at': new Date(now - 29 * 60000) }) && !hit({ 'Submitted at': new Date(now - 31 * 60000) }), '30 minute window');
   assert.ok(!hit({ 'Submitted at': new Date(now + 60000) }), 'not a row from the future');
   assert.ok(hit({ 'Submitted at': new Date(now - 60000).toISOString() }), 'text timestamps work');
   assert.ok(!hit({ 'Work m': 1230 }) && !hit({ 'Work s': 310 }), 'different meters or time');
-  assert.ok(!hit({ Intervals: 4 }), 'different number of pieces');
+  assert.ok(!hit({ 'Work s': 301.5, 'Work m': 1203 }), 'a repeat piece within 1% is a second piece, not a resend');
   assert.ok(!hit({ 'Athlete ID': 'A902' }), 'another athlete');
   assert.ok(!hit({ Source: 'Logbook' }) && !hit({ 'Review status': 'Rejected' }), 'only live Slack entries');
   assert.ok(!hit({}, { ...mine, workM: 0 }), 'blank totals never match');
-  assert.strictEqual(g.photoFindRecentResend_(mine, [], now), null);
+  assert.strictEqual(g.photoFindRecentResend_(mine, [], now, []), null);
   assert.strictEqual(g.PHOTO_RESEND_WINDOW_MS, 30 * 60000);
+  // two real 20:00 pieces within 1% sent a minute apart both save
+  const p1 = { athleteId: 'A901', workS: 1200, workM: 4255, pieces: [], splits: null };
+  const e1 = row({ 'Work s': 1200, 'Work m': 4255, 'Submitted at': new Date(now - 60000) });
+  assert.strictEqual(g.photoFindRecentResend_({ ...p1, workS: 1201, workM: 4252 }, [e1], now, []), null, '20:00 then 20:01 are different pieces');
+  assert.ok(g.photoFindRecentResend_(p1, [e1], now, []), 'the same 20:00 sent again is a resend');
+  // same splits: a copy; different splits: not
+  const sp = (n) => ({ 'Coach note': 'Splits: ' + n });
+  assert.ok(g.photoFindRecentResend_({ ...p1, splits: [120, 121] }, [{ ...e1, ...sp('2:00, 2:01') }], now, []), 'same splits are a copy');
+  assert.strictEqual(g.photoFindRecentResend_({ ...p1, splits: [118, 123] }, [{ ...e1, ...sp('2:00, 2:01') }], now, []), null, 'different splits are not a copy');
+  // piece rows must line up
+  const ivs = (a, b) => [{ 'Entry ID': 'E1', 'Interval #': 1, 'Work s': a, 'Work m': 1000 }, { 'Entry ID': 'E1', 'Interval #': 2, 'Work s': b, 'Work m': 1000 }];
+  const m2 = { athleteId: 'A901', workS: 480, workM: 2000, pieces: [{ workS: 240, workM: 1000 }, { workS: 240, workM: 1000 }], splits: null };
+  const e2 = row({ 'Work s': 480, 'Work m': 2000 });
+  assert.ok(g.photoFindRecentResend_(m2, [e2], now, ivs(240, 240)));
+  assert.strictEqual(g.photoFindRecentResend_(m2, [e2], now, ivs(236, 244)), null, 'different piece times are a different workout');
 });
 
 test('settings page: values are checked and stored the way the Sheet code reads them', () => {
@@ -2360,6 +2384,9 @@ test('plan check: settle wait, minutes wording, copies and stale flags (David, 2
   const items = (list) => list.map((e, i) => ({ e, ivs: [lbIv, phIv][i], i, t: 0 }));
   assert.deepStrictEqual(Array.from(g.planDedupeItems_(items([lb, ph]))).map((x) => x.e['Entry ID']), ['P1'], 'the entry with more pieces is kept');
   assert.strictEqual(g.planDedupeItems_(items([lb, Object.assign({}, ph, { Source: 'Logbook' })])).length, 2, 'same source: both stay');
+  // Repeat pieces within 2% are different workouts, not copies (0.5 s and 2 m is the rule).
+  const nearIv = [1, 2, 3, 4].map((n) => iv('P1', n, 241.5, 929));
+  assert.strictEqual(g.planDedupeItems_([{ e: lb, ivs: lbIv, i: 0, t: 0 }, { e: ph, ivs: nearIv, i: 1, t: 0 }]).length, 2, 'close but different pieces both count');
   // A flagged entry whose day is complete now is stale; one still short is not; today's unfinished day is left alone.
   const auto = (e) => Object.assign({}, e, { 'Review status': 'Auto Modified' });
   const stale = (entries, ivs, now) => Array.from(g.planStaleAutoFlags(entries, ivs, { A901: 'Varsity' }, inp('T1'), now));

@@ -25,12 +25,12 @@ function photoFileId_(link) {
 }
 
 /**
- * Pure: is `candidate` the same workout as `mine`? Both { athleteId, date 'YYYY-MM-DD', workS, workM }.
- * Same athlete and day, meters within 1% (at least 20 m) and time within 1.5% (at least 5 s).
+ * Pure: is `candidate` the same workout as `mine`? Both { athleteId, date 'YYYY-MM-DD', workS, workM, pieces, splits }
+ * (build them with photoEntryShape_). Same athlete and day and the same reading (photoSameReading_).
  */
 function photoSameWorkout_(mine, candidate) {
   if (String(mine.athleteId) !== String(candidate.athleteId) || mine.date !== candidate.date) return false;
-  return photoSameTotals_(mine, candidate);
+  return photoSameReading_(mine, candidate);
 }
 
 /** Pure: meters within 1% (at least 20 m) and time within 1.5% (at least 5 s); blank or zero totals never match. */
@@ -40,44 +40,111 @@ function photoSameTotals_(mine, candidate) {
   return Math.abs(m - cm) <= Math.max(20, 0.01 * m) && Math.abs(s - cs) <= Math.max(5, 0.015 * s);
 }
 
+// Two pieces are the same reading when time is within 0.5 s and meters within 2 m. Repeat pieces land within 1% of each
+// other all the time (a 20:00 piece for 4255 m, then 20:01 for 4252 m), so close totals alone never make a copy
+// (David, 2026-12-02).
+var SAME_PIECE_S = 0.5, SAME_PIECE_M = 2;
+
+/** Pure: one piece { workS, workM } is the same reading as another. */
+function photoSamePiece_(a, b) {
+  var as = Number(a.workS), bs = Number(b.workS), am = Number(a.workM), bm = Number(b.workM);
+  if (!(as > 0) || !(bs > 0)) return false;
+  return Math.abs(as - bs) <= SAME_PIECE_S && Math.abs((am || 0) - (bm || 0)) <= SAME_PIECE_M;
+}
+
+/**
+ * Pure: the one "same workout" test (David, 2026-12-02), used by the Logbook-wins match, the resend guard and the plan
+ * check's copy removal. Totals must be close (1%), then the pieces must be the same readings (equal count, each within
+ * 0.5 s and 2 m); when either side has no piece rows its totals must be that close instead. When both sides have
+ * split rows (a Logbook result's splits, a photo's "Splits:" note) they must match too (same count, each pace within
+ * 0.5 s). `x` and `y` are { workS, workM, pieces: [{ workS, workM }], splits: [paceS] or null }.
+ */
+function photoSameReading_(x, y) {
+  if (!photoSameTotals_(x, y)) return false;
+  var xp = x.pieces || [], yp = y.pieces || [];
+  if (xp.length && yp.length) {
+    if (xp.length !== yp.length) return false;
+    for (var i = 0; i < xp.length; i++) if (!photoSamePiece_(xp[i], yp[i])) return false;
+  } else if (!photoSamePiece_(x, y)) {
+    return false;
+  }
+  var xs = x.splits || [], ys = y.splits || [];
+  if (xs.length && ys.length) {
+    if (xs.length !== ys.length) return false;
+    for (var k = 0; k < xs.length; k++) if (Math.abs(Number(xs[k]) - Number(ys[k])) > SAME_PIECE_S) return false;
+  }
+  return true;
+}
+
+/** Pure: split paces (seconds per 500 m) of an Entries row: a Logbook result's Splits JSON, or the photo's "Splits: ..." note. null when there are none. */
+function photoSplitPaces_(e) {
+  var json = String(e['Splits JSON'] || '').trim();
+  if (json) {
+    try {
+      var arr = JSON.parse(json), out = [];
+      for (var i = 0; i < arr.length; i++) {
+        var t = Number(arr[i].timeS), d = Number(arr[i].distanceM);
+        if (!(t > 0) || !(d > 0)) return null;
+        out.push(t / d * 500);
+      }
+      return out.length ? out : null;
+    } catch (err) { return null; }
+  }
+  var m = String(e['Coach note'] || '').match(/Splits:\s*([^|]*)/);
+  if (!m) return null;
+  var parts = m[1].split(','), paces = [];
+  for (var j = 0; j < parts.length; j++) {
+    var sec = parseTime(parts[j].trim());
+    if (!(sec > 0)) return null;   // a "?" or an unreadable row: no splits to compare
+    paces.push(sec);
+  }
+  return paces.length ? paces : null;
+}
+
 var PHOTO_RESEND_WINDOW_MS = 30 * 60 * 1000;   // the same photo sent again within half an hour is a resend
 
 /**
- * Pure (David, 2026-12-01): the Slack entry saved in the last 30 minutes that is the same photo sent again, or null.
- * Same athlete, same totals (meters within 1%, time within 1.5%) and same number of pieces. The chosen date is
- * ignored: a resend can carry a different date. `mine` is { athleteId, workS, workM, intervals }; Entries rows
- * are matched on 'Submitted at' (a Date or text). Only Slack entries that are not rejected count.
+ * Pure (David, 2026-12-01, tightened 2026-12-02): the Slack entry saved in the last 30 minutes that is the same photo
+ * sent again, or null. Same athlete and the same reading (photoSameReading_); the chosen date is ignored because a
+ * resend can carry a different date. `mine` is a photoEntryShape_ (with athleteId); `intervalRows` are Intervals tab
+ * rows for the candidates. Only Slack entries that are not rejected count.
  */
-function photoFindRecentResend_(mine, entries, nowMs) {
+function photoFindRecentResend_(mine, entries, nowMs, intervalRows) {
   var hits = entries.filter(function (e) {
     if (String(e.Source) !== 'Slack' || /reject/i.test(String(e['Review status']))) return false;
     if (String(e['Athlete ID']) !== String(mine.athleteId)) return false;
     var at = e['Submitted at'] instanceof Date ? e['Submitted at'].getTime() : Date.parse(String(e['Submitted at'] || ''));
     if (!isFinite(at) || nowMs - at < 0 || nowMs - at > PHOTO_RESEND_WINDOW_MS) return false;
-    if (Number(e.Intervals) !== Number(mine.intervals)) return false;
-    return photoSameTotals_(mine, { workS: e['Work s'], workM: e['Work m'] });
+    return photoSameReading_(mine, photoEntryShape_(e, intervalRows));
   });
   return hits.length ? hits[0] : null;
 }
 
-/** Pure: an Entries object -> the shape photoSameWorkout_ compares. */
-function photoEntryShape_(e) {
-  return { athleteId: e['Athlete ID'], date: isDate_(e.Date) ? dayKey_(e.Date) : String(e.Date || ''), workS: e['Work s'], workM: e['Work m'] };
+/**
+ * Pure: an Entries object -> the shape photoSameWorkout_ compares. `intervalRows` are Intervals rows (any entries; this
+ * entry's are picked by Entry ID and put in order).
+ */
+function photoEntryShape_(e, intervalRows) {
+  var id = String(e['Entry ID']);
+  var pieces = (intervalRows || []).filter(function (r) { return String(r['Entry ID']) === id; })
+    .sort(function (x, y) { return Number(x['Interval #']) - Number(y['Interval #']); })
+    .map(function (r) { return { workS: r['Work s'], workM: r['Work m'] }; });
+  return { athleteId: e['Athlete ID'], date: isDate_(e.Date) ? dayKey_(e.Date) : String(e.Date || ''), workS: e['Work s'], workM: e['Work m'], pieces: pieces, splits: photoSplitPaces_(e) };
 }
 
 /** Pure: the Logbook entry (not rejected) that is the same workout as `mine`, or null. */
-function photoFindLogbookTwin_(mine, entries) {
+function photoFindLogbookTwin_(mine, entries, intervalRows) {
   var hits = entries.filter(function (e) {
-    return String(e.Source) === 'Logbook' && !/reject/i.test(String(e['Review status'])) && photoSameWorkout_(mine, photoEntryShape_(e));
+    return String(e.Source) === 'Logbook' && !/reject/i.test(String(e['Review status'])) && photoSameWorkout_(mine, photoEntryShape_(e, intervalRows));
   });
   return hits.length ? hits[0] : null;
 }
 
 /** Pure: Slack photo entries (with a photo, not rejected) that are the same workout as `mine`. */
-function photoFindSlackTwins_(mine, entries) {
+function photoFindSlackTwins_(mine, entries, intervalRows) {
   return entries.filter(function (e) {
     return String(e.Source) === 'Slack' && String(e['Photo link'] || '').trim() && !/reject/i.test(String(e['Review status'])) &&
-      photoSameWorkout_(mine, photoEntryShape_(e));
+      photoSameWorkout_(mine, photoEntryShape_(e, intervalRows));
   });
 }
 
@@ -113,7 +180,7 @@ function setPhotoLink_(found, link) {
 function photoBeforeWrite_(photoBase64) {
   return function (result) {
     var e = result.entry;
-    var twin = photoFindLogbookTwin_(photoEntryShape_(e), readObjects_(TABS.ENTRIES));
+    var twin = photoFindLogbookTwin_(photoEntryShape_(e, result.intervals), readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS));
     if (!twin) return null;
     var found = findEntryBy_('Entry ID', twin['Entry ID']);
     var out = { status: 'merged', entryId: String(twin['Entry ID']), athlete: String(twin.Athlete), pieces: result.intervals.length, photo: 'none' };
@@ -132,8 +199,7 @@ function photoBeforeWrite_(photoBase64) {
  */
 function photoResendGuard_(result) {
   var e = result.entry;
-  var mine = { athleteId: e['Athlete ID'], workS: e['Work s'], workM: e['Work m'], intervals: e.Intervals };
-  var twin = photoFindRecentResend_(mine, readObjects_(TABS.ENTRIES), Date.now());
+  var twin = photoFindRecentResend_(photoEntryShape_(e, result.intervals), readObjects_(TABS.ENTRIES), Date.now(), readObjects_(TABS.INTERVALS));
   if (!twin) return null;
   logChange_({ Who: 'slack', Tab: TABS.ENTRIES, 'Row ID': String(twin['Entry ID']), Note: 'Photo sent again, not saved twice (' + e['Athlete'] + ')' });
   return { status: 'duplicate', entryId: String(twin['Entry ID']) };
@@ -169,7 +235,7 @@ function photoAttachAfterWrite_(entryId, photoBase64) {
  * `row` is the Logbook entry about to be written ({entry}). Call under the script lock.
  */
 function photoTakeOverFromSlack_(row) {
-  var twins = photoFindSlackTwins_(photoEntryShape_(row.entry), readObjects_(TABS.ENTRIES));
+  var twins = photoFindSlackTwins_(photoEntryShape_(row.entry, row.intervals), readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS));
   if (!twins.length) return;
   var twin = twins[0];
   row.entry['Photo link'] = String(twin['Photo link']);
