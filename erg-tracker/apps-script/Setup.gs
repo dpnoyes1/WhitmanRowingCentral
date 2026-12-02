@@ -118,6 +118,7 @@ function ensureTab_(name) {
     }
   });
   if (name === TABS.ROSTER) addRosterValidation_(sheet);
+  if (name === TABS.ENTRIES) addEntryStatusValidation_(sheet);
   if (name === TABS.RACES) addRaceValidation_(sheet);
   if (name === TABS.WORKOUTS || name === TABS.SCHEDULE) addPlanValidation_(sheet, name);
   return sheet;
@@ -194,6 +195,16 @@ function columnLetter_(n) {
   var s = '';
   for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
   return s;
+}
+
+/** Entries Status takes only these values (or blank), so a typo like "Make U" is refused when typed by hand. Script writes are unaffected. */
+var ENTRY_STATUS_VALUES = ['Full', 'Modified', 'Missed', 'Out'];
+
+function addEntryStatusValidation_(sheet) {
+  var col = HEADERS[TABS.ENTRIES].indexOf('Status') + 1;
+  sheet.getRange(2, col, Math.max(1, sheet.getMaxRows() - 1), 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(ENTRY_STATUS_VALUES, true).setAllowInvalid(false)
+      .setHelpText('Full, Modified, Missed or Out (or leave blank).').build());
 }
 
 function addRosterValidation_(sheet) {
