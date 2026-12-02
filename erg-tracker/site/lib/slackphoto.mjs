@@ -413,9 +413,9 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
   const store = deps.store || await defaultStore();
   const action = payload.actions[0];
   const other = typeof action.action_id === 'string' && action.action_id.startsWith(PHOTO_DATE_OTHER);   // the "Other" date picker
-  const id = other ? 'photo_date_other' : action.action_id;
+  let id = other ? 'photo_date_other' : action.action_id;
   const token = other ? action.action_id.slice(PHOTO_DATE_OTHER.length) : action.value;
-  const text = (payload.message && payload.message.text) || 'Erg photo';
+  let text = (payload.message && payload.message.text) || 'Erg photo';
   const replace = (line, blocks) => ({ replace_original: true, text: `${text}\n${line}`, blocks: blocks || [
     { type: 'section', text: { type: 'mrkdwn', text } }, { type: 'context', elements: [{ type: 'mrkdwn', text: line }] }] });
   const note = (line) => ({ response_type: 'ephemeral', replace_original: false, text: line });
@@ -437,7 +437,7 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     return { ...out, picked };
   }
 
-  const card = await store.get('card:' + token);
+  let card = await store.get('card:' + token);
   if (!card) { await sendReply(envFn, fetchImpl, payload, note('That card was already used or has expired. Send the photo again.')); return { status: 'gone' }; }
   if (card.user !== payload.user.id) { await sendReply(envFn, fetchImpl, payload, note('Only the person who sent the photo can save it.')); return { status: 'not_owner' }; }
   if (card.kind === 'run' && /^photo_run_/.test(id)) {   // a run screenshot card (off until David says go)
@@ -449,28 +449,34 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     await sendReply(envFn, fetchImpl, payload, replace(':x: Cancelled, nothing was saved.'));
     return { status: 'cancelled' };
   }
+  // A date was chosen. A card that still has a test question shows it (Yes or No saves); otherwise the date press saves at once.
+  const dateChosen = async (c, date) => {
+    const done = { ...c, date, dateAsk: null };
+    await store.set('card:' + token, done);
+    await store.delete('datewait:' + payload.user.id);
+    if (done.ask) {
+      const next = nextBlocks(done, token);
+      await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: next.text, blocks: next.blocks });
+      return { save: false, out: { status: 'date_set', date } };
+    }
+    return { save: true, card: done, text: `${cardIntro(done)}\nTap Save to log it.` };
+  };
   if (id === 'photo_date_other') {
     if (!card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('The date is already set.')); return { status: 'gone' }; }
     const picked = String(action.selected_date || '');
     if (!/^\d{4}-\d\d-\d\d$/.test(picked)) return { ignored: 'no date' };
     if (picked > card.today) { await sendReply(envFn, fetchImpl, payload, note('That date is in the future. Pick today or an earlier date.')); return { status: 'future_date' }; }
-    const done = { ...card, date: picked, dateAsk: null };
-    await store.set('card:' + token, done);
-    await store.delete('datewait:' + payload.user.id);
-    const next = nextBlocks(done, token);
-    await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: next.text, blocks: next.blocks });
-    return { status: 'date_set', date: picked };
+    const set = await dateChosen(card, picked);
+    if (!set.save) return set.out;
+    card = set.card; text = set.text; id = 'photo_save';   // no extra Save tap: picking the date saves (David, 2026-12-02)
   }
   if (id === 'photo_date_screen' || id === 'photo_date_today') {
     if (!card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('The date is already set.')); return { status: 'gone' }; }
     const date = id === 'photo_date_screen' ? card.dateAsk.shown : card.today;
     if (!date) return { ignored: 'no screen date' };
-    const done = { ...card, date, dateAsk: null };
-    await store.set('card:' + token, done);
-    await store.delete('datewait:' + payload.user.id);
-    const next = nextBlocks(done, token);
-    await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: next.text, blocks: next.blocks });
-    return { status: 'date_set', date };
+    const set = await dateChosen(card, date);
+    if (!set.save) return set.out;
+    card = set.card; text = set.text; id = 'photo_save';
   }
   if (card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('First confirm the date.')); return { status: 'asking_date' }; }
   let benchmark = card.benchmark || '';

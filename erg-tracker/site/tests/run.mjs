@@ -1835,22 +1835,21 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const otherPress = (date) => ({ ...press('x', ''), actions: [{ action_id: picker.action_id, selected_date: date }] });
   assert.strictEqual((await handlePhotoButton(otherPress('2026-10-29'), env, w.deps)).status, 'future_date', 'a future date is refused');
   assert.strictEqual((await handlePhotoButton({ ...otherPress('2026-10-29'), user: { id: 'UC2', name: 'x' } }, env, w.deps)).status, 'not_owner');
-  assert.strictEqual((await handlePhotoButton(otherPress('2026-02-19'), env, w.deps)).date, '2026-02-19');
-  assert.ok(/Feb 19, 2026/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text), 'the card shows the picked date');
-  await handlePhotoButton(press('photo_save', picker.action_id.slice('photo_date_other:'.length)), env, w.deps);
+  assert.strictEqual((await handlePhotoButton(otherPress('2026-02-19'), env, w.deps)).status, 'ok', 'picking the date saves, no extra Save tap');
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-02-19');
+  assert.ok(/Saved for Olivia Fake\. Logged on Feb 19, 2026/.test(w.calls.filter((c) => c.url === 'https://hooks.slack.example/r').pop().body.text));
   assert.strictEqual((await handlePhotoButton(otherPress('2026-02-20'), env, w.deps)).status, 'gone', 'the picker works once');
   w = world({ answers: [dated('Mar 05 2025')], names: ['Olivia Fake'] });
   await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   const dq3 = w.dms().pop();
   assert.strictEqual(dq3.blocks[1].elements[0].action_id, 'photo_date_screen');
   assert.ok(/Use Mar 5, 2025/.test(dq3.blocks[1].elements[0].text.text));
-  assert.strictEqual((await handlePhotoButton(press('photo_date_screen', dq3.blocks[1].elements[0].value), env, w.deps)).date, '2025-03-05');
+  assert.strictEqual((await handlePhotoButton(press('photo_date_screen', dq3.blocks[1].elements[0].value), env, w.deps)).status, 'ok', 'the screen date saves at once');
+  assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2025-03-05');
   w = world({ answers: [dated('Jan 01 2010')], names: ['Olivia Fake'] });
   await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   const dq2 = w.dms().pop().blocks[1].elements[0].value;
-  assert.strictEqual((await handlePhotoButton(press('photo_date_today', dq2), env, w.deps)).date, '2026-10-28');
-  await handlePhotoButton(press('photo_save', dq2), env, w.deps);
+  assert.strictEqual((await handlePhotoButton(press('photo_date_today', dq2), env, w.deps)).status, 'ok', 'Use today saves at once');
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-28');
 
   // a copy that cannot be made never blocks the workout; Logbook already having it says so
