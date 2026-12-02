@@ -1860,7 +1860,7 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   out = await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
   assert.strictEqual(out.asked, 'date');
   const dq = w.dms().pop();
-  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_today,photo_date_other:' + dq.blocks[1].elements[0].value + ',photo_cancel', 'a date too old to trust offers today, a date picker (Other) and Cancel');
+  assert.ok(/Jan 01 2010/.test(dq.text) && dq.blocks[1].elements.map((e) => e.action_id).join() === 'photo_date_yesterday,photo_date_today,photo_date_other:' + dq.blocks[1].elements[0].value + ',photo_cancel', 'a date too old to trust offers yesterday, today, a date picker (Other) and Cancel');
   const dqTok = dq.blocks[1].elements[0].value;
   assert.strictEqual((await handlePhotoButton(press('photo_save', dqTok), env, w.deps)).status, 'asking_date', 'cannot save before the date is confirmed');
   assert.strictEqual((await handlePhotoEvent(textMsg('not a date'), env, w.deps)).status, 'bad_date');
@@ -1894,6 +1894,12 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const dq2 = w.dms().pop().blocks[1].elements[0].value;
   assert.strictEqual((await handlePhotoButton(press('photo_date_today', dq2), env, w.deps)).status, 'ok', 'Use today saves at once');
   assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-28');
+
+  w = world({ answers: [dated('Jan 01 2010')], names: ['Olivia Fake'] });
+  await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
+  const dq2y = w.dms().pop().blocks[1].elements[0].value;
+  assert.strictEqual((await handlePhotoButton(press('photo_date_yesterday', dq2y), env, w.deps)).status, 'ok', 'Use yesterday saves at once');
+  assert.strictEqual(w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo.date, '2026-10-27', 'yesterday is the day before today');
 
   // a copy that cannot be made never blocks the workout; Logbook already having it says so
   w = world({ copy: async () => { throw new Error('bad image'); } });

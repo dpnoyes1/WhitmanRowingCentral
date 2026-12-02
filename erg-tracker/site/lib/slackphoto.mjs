@@ -130,6 +130,8 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 export const dateLabel = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${MONTH_NAMES[m - 1]} ${d}, ${y}`; };
 const cardIntro = (card) => `*For ${card.athlete}:* ${card.summary}, ${dateLabel(card.date)}.`;
 const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
+/** The day before an ISO date (David, 2026-12-02: photos usually come in the day after practice). */
+const dayBefore = (iso) => new Date(Date.parse(iso) - 86400000).toISOString().slice(0, 10);
 
 const PHOTO_DATE_OTHER = 'photo_date_other:';
 
@@ -139,6 +141,7 @@ export function dateBlocks(text, token, card) {
   const els = [];
   if (card.dateAsk && card.dateAsk.shown) els.push(btn('photo_date_screen', `Use ${dateLabel(card.dateAsk.shown)}`));
   // "Other" (David, 2026-12-02): a Slack date picker for any date. A picker has no value field, so the token rides in the action id.
+  if (!(card.dateAsk && card.dateAsk.shown === dayBefore(card.today))) els.push(btn('photo_date_yesterday', `Use yesterday (${dateLabel(dayBefore(card.today))})`));
   els.push(btn('photo_date_today', `Use today (${dateLabel(card.today)})`, 'primary'),
     { type: 'datepicker', action_id: PHOTO_DATE_OTHER + token, placeholder: { type: 'plain_text', text: 'Other date' } }, btn('photo_cancel', 'Cancel'));
   return [{ type: 'section', text: { type: 'mrkdwn', text } }, { type: 'actions', elements: els }];
@@ -545,9 +548,9 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     if (!set.save) return set.out;
     card = set.card; text = set.text; id = 'photo_save';   // no extra Save tap: picking the date saves (David, 2026-12-02)
   }
-  if (id === 'photo_date_screen' || id === 'photo_date_today') {
+  if (id === 'photo_date_screen' || id === 'photo_date_today' || id === 'photo_date_yesterday') {
     if (!card.dateAsk) { await sendReply(envFn, fetchImpl, payload, note('The date is already set.')); return { status: 'gone' }; }
-    const date = id === 'photo_date_screen' ? card.dateAsk.shown : card.today;
+    const date = id === 'photo_date_screen' ? card.dateAsk.shown : id === 'photo_date_yesterday' ? dayBefore(card.today) : card.today;
     if (!date) return { ignored: 'no screen date' };
     const set = await dateChosen(card, date);
     if (!set.save) return set.out;
