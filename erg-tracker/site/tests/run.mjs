@@ -31,6 +31,7 @@ import { handleSlack } from '../functions/slack.mjs';
 import { callSheet as callSheetBusyTest } from '../lib/slack.mjs';
 import { handlePhotoEvent, handlePhotoButton, benchmarkShape, resolveName, namesInText } from '../lib/slackphoto.mjs';
 import * as SL from '../lib/slacklog.mjs';
+import { practiceOn } from '../lib/slackrun.mjs';
 import * as SLB from '../lib/slacklogbook.mjs';
 import { createHmac } from 'node:crypto';
 import * as C2 from '../lib/concept2.mjs';
@@ -1614,6 +1615,7 @@ test('slack run screenshot: athlete sends it, card saves through site-log', asyn
   const card = w.dms()[0];
   assert.ok(/For Olivia Fake/.test(card.text) && /3\.1 mi/.test(card.text) && /25:30/.test(card.text), card.text);
   assert.deepStrictEqual(card.blocks[1].elements.map((b) => b.action_id), ['photo_run_oyo', 'photo_run_practice', 'photo_cancel']);
+  assert.deepStrictEqual(card.blocks[1].elements.map((b) => b.style), ['primary', undefined, undefined], 'no practice today: "on my own" is the blue button');
   const token = card.blocks[1].elements[0].value;
   out = await handlePhotoButton(press('photo_run_practice', token), env, w.deps);
   assert.strictEqual(out.status, 'ok');
@@ -1623,6 +1625,15 @@ test('slack run screenshot: athlete sends it, card saves through site-log', asyn
   assert.strictEqual('hr' in save.form, false, 'no HR on the screen: none sent');
   assert.ok(!/heart rate/.test(card.text));
   assert.strictEqual((await handlePhotoButton(press('photo_run_oyo', token), env, w.deps)).status, 'gone', 'first press wins');
+  // practice day (David, 2026-12-02): "at practice" is the blue button
+  w = world([noErg, noErg, run]); w.deps.practiceDay = true;
+  await handlePhotoEvent(msg, env, w.deps);
+  assert.deepStrictEqual(w.dms()[0].blocks[1].elements.map((b) => b.style), [undefined, 'primary', undefined]);
+  const A = { squad: 'Novice' };
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'Varsity' }] }, A, 'd'), false);
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'All' }] }, A, 'd'), true);
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'All', noWorkout: ['Novice'] }] }, A, 'd'), false);
+  assert.strictEqual(practiceOn({ practices: [{ date: 'd', squad: 'All', canceled: true }] }, A, 'd'), false);
   // average heart rate on the screen (David, 2026-11-25): shown on the card and saved to Avg HR
   w = world([noErg, noErg, { ...run, avg_hr: '148' }]);
   await handlePhotoEvent(msg, env, w.deps);
