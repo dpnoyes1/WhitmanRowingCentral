@@ -30,6 +30,23 @@ const pieceOf = (iv) => ({
 });
 
 /**
+ * Concept2 sometimes leaves the last piece out of an interval result's list while its totals still count it (Dec 1: a
+ * 4 x 4:00 came back with 3 pieces but totals that counted 4). When the totals hold exactly one more
+ * piece than the list (about one average piece of time and some distance left over), that piece is added from the
+ * difference, with no rate or rest. Returns how many pieces were added (0 or 1). Changes `pieces` in place.
+ */
+export function fillMissingPiece(pieces, timeS, distanceM) {
+  if (pieces.length < 2 || !(timeS > 0) || !(distanceM > 0)) return 0;
+  const sum = (k) => pieces.reduce((t, p) => t + (Number(p[k]) || 0), 0);
+  const gapT = timeS - sum('timeS'), gapD = distanceM - sum('distanceM');
+  const avgT = sum('timeS') / pieces.length;
+  if (!(gapT > 0 && gapD > 0) || Math.abs(gapT - avgT) > 0.15 * avgT) return 0;
+  pieces.push({ timeS: Math.round(gapT * 10) / 10, distanceM: Math.round(gapD), rate: '', restTimeS: '', restDistanceM: '', calories: '', wattMinutes: '', type: pieces[pieces.length - 1].type, machine: '',
+    hrAvg: '', hrMin: '', hrMax: '', hrEnding: '', hrRest: '', hrRecovery: '', targetPaceS: '', targetWatts: '', targetRate: '', targetHrZone: '', targetCalories: '' });
+  return 1;
+}
+
+/**
  * One Logbook result (API shape: time in tenths of a second, distance in meters,
  * date in her local time) -> the payload the Sheet expects. Interval workouts
  * become pieces; anything else (Just Row, single distance or time pieces with
@@ -41,11 +58,13 @@ export function normalizeResult(r) {
   if (!m || !r.id) return null;
   const workout = r.workout && typeof r.workout === 'object' ? r.workout : {};
   const pieces = (Array.isArray(workout.intervals) ? workout.intervals : []).map(pieceOf).filter((p) => p.timeS > 0);
+  const timeTotal = tenths(r.time);
+  const piecesAdded = fillMissingPiece(pieces, timeTotal, num(r.distance));
   const splits = (Array.isArray(workout.splits) ? workout.splits : []).map(pieceOf);
   const timeS = tenths(r.time);
   if (!pieces.length && !(timeS > 0)) return null;
   return {
-    id: r.id, localDate: m[1], localTime: Number(m[2]) + ':' + m[3],
+    id: r.id, piecesAdded, localDate: m[1], localTime: Number(m[2]) + ':' + m[3],
     machine: MACHINES[r.type] || String(r.type || 'unknown'),
     name: String(r.comments || r.workout_type || '').slice(0, 80),
     workoutType: String(r.workout_type || ''),

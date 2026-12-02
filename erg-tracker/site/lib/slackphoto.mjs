@@ -257,7 +257,7 @@ export function namesInText(text, names, selfName) {
   return first.slice(0, 4);
 }
 
-/** "Save this for Nora Dodge?" with a button per match, "No, save for me" and Cancel. */
+/** "Save this for Nora Placeholder?" with a button per match, "No, save for me" and Cancel. */
 export function teammateBlocks(text, names) {
   const btn = (id, label, style) => ({ type: 'button', action_id: id, value: 'tm', text: { type: 'plain_text', text: label }, ...(style ? { style } : {}) });
   const els = names.map((n, i) => btn(`photo_tm_${i}`, names.length === 1 ? `Yes, ${n}` : n, names.length === 1 ? 'primary' : undefined));

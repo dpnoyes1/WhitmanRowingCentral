@@ -2034,7 +2034,7 @@ test('slack photo: an athlete naming a teammate in the message is asked first, h
   const piece = (time, meters, split) => ({ time, meters, split, rate: 24 });
   const single = { title: '1500m', date: '', split_label: '/500m', total: { time: '6:00.0', meters: 1500, avg_split: '2:00.0', avg_rate: 24 }, total_time_incl_rest: '', rest_meters: null,
     meters_column: 'cumulative', pieces: [piece('2:00.0', 500, '2:00.0'), piece('2:00.0', 1000, '2:00.0'), piece('2:00.0', 1500, '2:00.0')], flags: [] };
-  const names = ['Olivia Fake', 'Nora Dodge', 'Nora Pretend', 'Maya Sample'];
+  const names = ['Olivia Fake', 'Nora Placeholder', 'Nora Pretend', 'Maya Sample'];
   const world = () => {
     const calls = []; const store = new Map();
     const fake = { get: async (k) => store.get(k) || null, set: async (k, v) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k) => { store.delete(k); } };
@@ -2056,8 +2056,8 @@ test('slack photo: an athlete naming a teammate in the message is asked first, h
   const press = (id) => ({ type: 'block_actions', user: { id: 'UO1', name: 'olivia' }, response_url: 'https://hooks.slack.example/r', channel: { id: 'D1' }, message: { ts: '1.2', text: 'q' }, actions: [{ action_id: id, value: 'tm' }] });
   const saves = (w) => w.calls.filter((c) => c.body && c.body.action === 'slack-photo').map((c) => c.body);
 
-  assert.deepStrictEqual(namesInText('for Nora Dodge please', names, 'Olivia Fake'), ['Nora Dodge'], 'full name wins');
-  assert.deepStrictEqual(namesInText("nora's row", names, 'Olivia Fake'), ['Nora Dodge', 'Nora Pretend'], 'a shared first name lists both');
+  assert.deepStrictEqual(namesInText('for Nora Placeholder please', names, 'Olivia Fake'), ['Nora Placeholder'], 'full name wins');
+  assert.deepStrictEqual(namesInText("nora's row", names, 'Olivia Fake'), ['Nora Placeholder', 'Nora Pretend'], 'a shared first name lists both');
   assert.deepStrictEqual(namesInText('20 minute piece', names, 'Olivia Fake'), [], 'no name');
   assert.deepStrictEqual(namesInText('my row, Olivia', names, 'Olivia Fake'), [], 'her own name is not a teammate');
   assert.deepStrictEqual(namesInText('Mayas row', names, 'Olivia Fake'), [], 'whole words only');
@@ -2070,24 +2070,24 @@ test('slack photo: an athlete naming a teammate in the message is asked first, h
 
   // one match: asks, "Yes" saves at once for her, the Sheet is told it is for a teammate
   w = world();
-  out = await handlePhotoEvent(photoMsg('this is Nora Dodge'), env, w.deps);
+  out = await handlePhotoEvent(photoMsg('this is Nora Placeholder'), env, w.deps);
   assert.strictEqual(out.status, 'ask_teammate');
   const q = w.dms()[0];
-  assert.ok(/Save this photo for \*Nora Dodge\*/.test(q.text), q.text);
+  assert.ok(/Save this photo for \*Nora Placeholder\*/.test(q.text), q.text);
   assert.deepStrictEqual(q.blocks[1].elements.map((b) => b.action_id), ['photo_tm_0', 'photo_tm_self', 'photo_cancel_tm']);
   assert.strictEqual(saves(w).length, 0, 'nothing saved before she answers');
   out = await handlePhotoButton(press('photo_tm_0'), env, w.deps);
   assert.strictEqual(out.status, 'ok');
-  assert.strictEqual(out.picked, 'Nora Dodge');
+  assert.strictEqual(out.picked, 'Nora Placeholder');
   assert.strictEqual(saves(w).length, 1, 'one tap saves');
-  assert.strictEqual(saves(w)[0].athlete, 'Nora Dodge');
+  assert.strictEqual(saves(w)[0].athlete, 'Nora Placeholder');
   assert.strictEqual(saves(w)[0].forTeammate, true);
   assert.strictEqual(saves(w)[0].slackUserId, 'UO1');
-  assert.ok(w.calls.some((c) => c.body && c.body.action === 'slack-access' && c.body.athleteName === 'Nora Dodge' && c.body.forTeammate === true));
+  assert.ok(w.calls.some((c) => c.body && c.body.action === 'slack-access' && c.body.athleteName === 'Nora Placeholder' && c.body.forTeammate === true));
 
   // "No, save for me" saves for herself, not as a teammate
   w = world();
-  await handlePhotoEvent(photoMsg('Nora Dodge'), env, w.deps);
+  await handlePhotoEvent(photoMsg('Nora Placeholder'), env, w.deps);
   out = await handlePhotoButton(press('photo_tm_self'), env, w.deps);
   assert.strictEqual(out.status, 'card');
   assert.strictEqual(out.athlete, 'Olivia Fake');
@@ -2099,7 +2099,7 @@ test('slack photo: an athlete naming a teammate in the message is asked first, h
   w = world();
   out = await handlePhotoEvent(photoMsg('nora'), env, w.deps);
   assert.ok(/Which athlete is it for/.test(w.dms()[0].text));
-  assert.deepStrictEqual(w.dms()[0].blocks[1].elements.map((b) => b.text.text), ['Nora Dodge', 'Nora Pretend', 'No, save for me', 'Cancel']);
+  assert.deepStrictEqual(w.dms()[0].blocks[1].elements.map((b) => b.text.text), ['Nora Placeholder', 'Nora Pretend', 'No, save for me', 'Cancel']);
   out = await handlePhotoEvent({ type: 'message', channel_type: 'im', user: 'UO1', text: 'Nora Pretend' }, env, w.deps);
   assert.strictEqual(out.status, 'waiting_teammate');
   out = await handlePhotoButton(press('photo_tm_1'), env, w.deps);
@@ -2107,7 +2107,7 @@ test('slack photo: an athlete naming a teammate in the message is asked first, h
 
   // Cancel drops the photo
   w = world();
-  await handlePhotoEvent(photoMsg('Nora Dodge'), env, w.deps);
+  await handlePhotoEvent(photoMsg('Nora Placeholder'), env, w.deps);
   out = await handlePhotoButton(press('photo_cancel_tm'), env, w.deps);
   assert.strictEqual(out.status, 'cancelled');
   assert.ok(!w.store.has('pending:UO1') && !saves(w).length);
@@ -2745,6 +2745,21 @@ test('logbook sync: a new result is sent with its full JSON and stroke data', as
   assert.deepStrictEqual(sent.raw.strokes, strokes);
   assert.strictEqual(sent.raw.result.calories_total, 50);
   assert.strictEqual(sent.calories, 50);
+});
+
+test('logbook sync: a piece Concept2 left out of its list is added from the totals (Dec 1, a 4 x 4:00 came back with 3 pieces)', () => {
+  const piece = (d) => ({ type: 'time', time: 2400, distance: d, stroke_rate: 32, rest_time: 1800, heart_rate: {} });
+  const lost = LS.normalizeResult(lbApi({ type: 'rower', time: 9600, distance: 3700, workout_type: 'FixedTimeInterval', comments: null,
+    workout: { intervals: [piece(930), piece(925), piece(925)] } }));
+  assert.strictEqual(lost.intervals.length, 4);
+  assert.strictEqual(lost.piecesAdded, 1);
+  assert.deepStrictEqual([lost.intervals[3].timeS, lost.intervals[3].distanceM, lost.intervals[3].rate, lost.intervals[3].restTimeS], [240, 920, '', '']);
+  // A result whose totals match its list is untouched (3 x 4:00 = 12:00, 2674 m vs 2675 m of pieces).
+  const ok = LS.normalizeResult(lbApi({ time: 7200, distance: 2674, workout: { intervals: [piece(892), piece(912), piece(871)] } }));
+  assert.deepStrictEqual([ok.intervals.length, ok.piecesAdded], [3, 0]);
+  // Odd gaps are not guessed at: a gap far from one piece's length, or a single piece.
+  assert.strictEqual(LS.normalizeResult(lbApi({ time: 9000, distance: 3500, workout: { intervals: [piece(930), piece(924), piece(926)] } })).piecesAdded, 0);
+  assert.strictEqual(LS.normalizeResult(lbApi({ time: 4800, distance: 1900, workout: { intervals: [piece(930)] } })).piecesAdded, 0);
 });
 
 test('logbook sync: normalize intervals, totals, bike and bad results', () => {
@@ -3516,33 +3531,33 @@ test('inactive athletes are signed out of Log a run and the Concept2 connection 
 
 test('display names: first name, last initial only for a shared first name (David, 2026-11-16)', () => {
   const m = displayNames([
-    { name: 'Alexa Silvertooth' }, { name: 'Madeleine Beland' }, { name: 'Madeleine Vanderloo' },
-    { name: 'Ann Lee' }, { name: 'Ann Lopez' }, { name: 'Ann Kim' }, { name: 'Zoe  Park' }
+    { name: 'Alma Testfield' }, { name: 'Marlo Bexample' }, { name: 'Marlo Vexample' },
+    { name: 'Ann Lee' }, { name: 'Ann Lowe' }, { name: 'Ann Kim' }, { name: 'Zoe  Park' }
   ]);
-  assert.strictEqual(m.get('Alexa Silvertooth'), 'Alexa');
-  assert.strictEqual(m.get('Madeleine Beland'), 'Madeleine B.');
-  assert.strictEqual(m.get('Madeleine Vanderloo'), 'Madeleine V.');
+  assert.strictEqual(m.get('Alma Testfield'), 'Alma');
+  assert.strictEqual(m.get('Marlo Bexample'), 'Marlo B.');
+  assert.strictEqual(m.get('Marlo Vexample'), 'Marlo V.');
   assert.strictEqual(m.get('Ann Kim'), 'Ann K.');
   assert.strictEqual(m.get('Ann Lee'), 'Ann Lee', 'same first name and initial: full name');
-  assert.strictEqual(m.get('Ann Lopez'), 'Ann Lopez');
+  assert.strictEqual(m.get('Ann Lowe'), 'Ann Lowe');
   assert.strictEqual(m.get('Zoe Park'), 'Zoe');
-  const out = shortenNames({ athlete: 'Madeleine Beland', rows: [{ name: 'Alexa Silvertooth', id: 'A1', note: 'Alexa Silvertooth ran' }] }, m);
-  assert.strictEqual(out.athlete, 'Madeleine B.');
-  assert.strictEqual(out.rows[0].name, 'Alexa');
-  assert.strictEqual(out.rows[0].note, 'Alexa Silvertooth ran', 'only exact names change');
+  const out = shortenNames({ athlete: 'Marlo Bexample', rows: [{ name: 'Alma Testfield', id: 'A1', note: 'Alma Testfield ran' }] }, m);
+  assert.strictEqual(out.athlete, 'Marlo B.');
+  assert.strictEqual(out.rows[0].name, 'Alma');
+  assert.strictEqual(out.rows[0].note, 'Alma Testfield ran', 'only exact names change');
 });
 
-test('display names: inactive athletes do not lengthen an active name (Norah Tello, 2026-11-17)', () => {
+test('display names: inactive athletes do not lengthen an active name (Nell Testo, 2026-11-17)', () => {
   const m = displayNames([
-    { name: 'Norah Tello', active: true }, { name: 'Norah Tama', active: false },
-    { name: 'Ann Lee', active: true }, { name: 'Ann Lopez', active: true }, { name: 'Ann Lamb', active: false }
+    { name: 'Nell Testo', active: true }, { name: 'Nell Tamo', active: false },
+    { name: 'Ann Lee', active: true }, { name: 'Ann Lowe', active: true }, { name: 'Ann Lamb', active: false }
   ]);
-  assert.strictEqual(m.get('Norah Tello'), 'Norah');
-  assert.strictEqual(m.get('Norah Tama'), 'Norah Tama', 'inactive one is told apart');
+  assert.strictEqual(m.get('Nell Testo'), 'Nell');
+  assert.strictEqual(m.get('Nell Tamo'), 'Nell Tamo', 'inactive one is told apart');
   assert.strictEqual(m.get('Ann Lee'), 'Ann Lee');
-  assert.strictEqual(m.get('Ann Lopez'), 'Ann Lopez');
-  const two = displayNames([{ name: 'Norah Tello', active: true }, { name: 'Norah Kim', active: true }]);
-  assert.strictEqual(two.get('Norah Tello'), 'Norah T.');
+  assert.strictEqual(m.get('Ann Lowe'), 'Ann Lowe');
+  const two = displayNames([{ name: 'Nell Testo', active: true }, { name: 'Nell Kim', active: true }]);
+  assert.strictEqual(two.get('Nell Testo'), 'Nell T.');
 });
 
 test('run photo check (built, switched off): reading and comparing a run screen', async () => {
