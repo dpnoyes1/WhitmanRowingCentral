@@ -403,7 +403,7 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
   return nameStep(name, user, event, envFn, fetchImpl, store, say, deps);
 }
 
-async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = {}, resolved = false, forTeammate = false) {
+async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = {}, resolved = false, forTeammate = false, picked = false) {
   const pending = await store.get('pending:' + user);
   if (!pending) return { ignored: 'nothing pending' };
   if (!resolved) {   // a coach typed this: first name, near miss or full name
@@ -426,6 +426,9 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
   if (who.status === 'not_yourself') { await say(':lock: You can only log your own sessions. Send the photo again without a name.'); return { status: 'not_yourself' }; }
   if (who.status === 'unknown_name') { await say(`I can't find "${name}" as an active athlete on the roster. Reply with the athlete's name as it is on the roster.`); return { status: 'unknown_name' }; }
   if (who.status !== 'ok') { await say(':warning: I could not check the roster just now. Please send the name again in a minute.'); return { status: 'error' }; }
+  // Saves a card with no further tap: the same path as pressing Save, replies sent as new DMs.
+  const saveNow = (c, tok) => handlePhotoButton({ type: 'block_actions', user: { id: user, name: user }, actions: [{ action_id: 'photo_save', value: tok }],
+    message: { text: nextBlocks(c, tok).text }, replyOverride: (r) => say(r.text, r.blocks) }, envFn, deps);
   if (pending.multi) {   // several photos in one message: one card each, saved separately (David, 2026-11-20)
     await store.delete('pending:' + user);
     for (const item of pending.multi) {
@@ -433,6 +436,7 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
       const c = { user, athlete: who.athlete, ...(forTeammate ? { forTeammate: true } : {}), ...item, summary: `${item.label}: ${item.summary}`, ask: benchmarkShape(item.machine, item.pieces, item.title), multi: true };
       await store.set('card:' + tok, c);
       if (c.dateAsk) { const t = dateQuestion(c); await say(t, dateBlocks(t, tok, c)); }   // buttons only: a typed date could not say which photo
+      else if ((picked || forTeammate) && !c.ask) { await saveNow(c, tok); }   // the name tap was the one click (David, 2026-12-02)
       else { const n = nextBlocks(c, tok); await say(n.text, n.blocks); }
     }
     return { status: 'cards', athlete: who.athlete, count: pending.multi.length };
@@ -449,9 +453,8 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
     return { status: 'card', athlete: who.athlete, asked: 'date' };
   }
   const next = nextBlocks(card, token);
-  if (forTeammate && !shape) {   // her tap on "Yes, <name>" was the one click: save now (David, 2026-12-02)
-    const out = await handlePhotoButton({ type: 'block_actions', user: { id: user, name: user }, actions: [{ action_id: 'photo_save', value: token }],
-      message: { text: next.text }, replyOverride: (r) => say(r.text, r.blocks) }, envFn, deps);
+  if ((forTeammate || picked) && !shape) {   // her tap on "Yes, <name>" or the picked name was the one click: save now (David, 2026-12-02)
+    const out = await saveNow(card, token);
     return { ...out, athlete: who.athlete };
   }
   await say(next.text, next.blocks);
@@ -502,7 +505,7 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     if (!picked) return { ignored: 'unknown button' };
     await sendReply(envFn, fetchImpl, payload, replace(`:white_check_mark: ${picked}`));
     const say = (t, b) => dmBlocks(envFn, fetchImpl, payload.user.id, t, b);
-    const out = await nameStep(picked, payload.user.id, null, envFn, fetchImpl, store, say, deps, true);
+    const out = await nameStep(picked, payload.user.id, null, envFn, fetchImpl, store, say, deps, true, false, true);   // a name button was the one click
     return { ...out, picked };
   }
 

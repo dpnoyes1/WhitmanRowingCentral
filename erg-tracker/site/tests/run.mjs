@@ -1796,7 +1796,8 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   assert.strictEqual((await handlePhotoButton(press('photo_pick_1', chTok, { id: 'UC2', name: 'x' }), env, w.deps)).status, 'not_owner');
   out = await handlePhotoButton(press('photo_pick_1', chTok), env, w.deps);
   assert.strictEqual(out.picked, 'Olivia Pretend');
-  assert.strictEqual(out.status, 'card');
+  assert.strictEqual(out.status, 'ok', 'picking the name saves, no Save tap after it (David, 2026-12-02)');
+  assert.strictEqual(w.calls.filter((c) => c.body && c.body.action === 'slack-photo').pop().body.athlete, 'Olivia Pretend');
   assert.strictEqual(w.calls.filter((c) => c.body && c.body.action === 'slack-access').pop().body.athleteName, 'Olivia Pretend');
   assert.strictEqual((await handlePhotoButton(press('photo_pick_1', chTok), env, w.deps)).status, 'gone');
   w = world({ names: ['Olivia Fake', 'Maya Sample'], sheet: { access: anyName } });
@@ -1806,8 +1807,8 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   const sg = w.dms().pop();
   assert.ok(/Did you mean \*Olivia Fake\*/.test(sg.text) && sg.blocks[1].elements.map((e) => e.text.text).join() === 'Yes, Olivia Fake,No');
   out = await handlePhotoButton(press('photo_pick_0', sg.blocks[1].elements[0].value), env, w.deps);
-  assert.strictEqual(out.status, 'card');
-  assert.ok(/For Olivia Fake/.test(w.dms().pop().text));
+  assert.strictEqual(out.status, 'ok', 'Yes, Olivia Fake saves at once');
+  assert.ok(/Saved for Olivia Fake/.test(w.dms().pop().text));
   w = world({ names: ['Olivia Fake', 'Maya Sample'], sheet: { access: anyName } });
   await handlePhotoEvent(photoMsg(), env, w.deps);
   await handlePhotoEvent(textMsg('Maya Sampl'), env, w.deps);
