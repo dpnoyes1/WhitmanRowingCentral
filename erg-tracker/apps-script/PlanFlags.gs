@@ -391,7 +391,9 @@ function planPoorFitReason_(closest, fraction) {
  */
 function planMainSetText_(v) {
   if (isDate_(v)) {
-    var h = v.getHours(), m = v.getMinutes(), sec = v.getSeconds(), two = function (n) { return (n < 10 ? '0' : '') + n; };
+    // A typed "30:00" is 30 hours: Sheets rolls it into the next day (1899-12-31 06:00), so add the days back.
+    var days = Math.round((Date.UTC(v.getFullYear(), v.getMonth(), v.getDate()) - Date.UTC(1899, 11, 30)) / 86400000);
+    var h = v.getHours() + 24 * Math.max(0, days), m = v.getMinutes(), sec = v.getSeconds(), two = function (n) { return (n < 10 ? '0' : '') + n; };
     return sec ? h + ':' + two(m) + ':' + two(sec) : two(h) + ':' + two(m);
   }
   return String(v === undefined || v === null ? '' : v);
