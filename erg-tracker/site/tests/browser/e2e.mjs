@@ -259,6 +259,21 @@ flow('log activity: an athlete logs a run and it reaches the Sheet', async ({ br
   await page.context().close();
 });
 
+flow('log activity: an erg monitor photo fills nothing and points to ErgBot (Saroja, 2026-12-02)', async ({ browser, server }) => {
+  for (const [w, tag] of [[390, 'phone'], [1280, 'desktop']]) {
+    const page = await newPage(browser, w);
+    await page.route('**/api/run-photo', (r) => r.fulfill({ json: { status: 'erg' } }));
+    await signInAthlete(page, server.url, server.athlete, '#/logrun');
+    await page.setInputFiles('#lm-photo', { name: 'pm5.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64') });
+    await page.waitForFunction(() => /erg screen/.test(document.querySelector('#logmine .error')?.textContent || ''));
+    assert.equal(await page.inputValue('[data-f=activity]'), 'Run', 'the form stays on Run');
+    assert.equal(await page.inputValue('[data-f=dist]'), '', 'nothing is filled in');
+    assert.equal(await page.locator('#lm-photo-x').count(), 0, 'the erg photo is not kept');
+    if (process.env.SHOTS) await page.locator('#logmine').screenshot({ path: `${process.env.SHOTS}/erg-photo-${tag}.png` });
+    await page.context().close();
+  }
+});
+
 flow('log activity: Other needs a description, distance is optional (David, 2026-11-25)', async ({ browser, server }) => {
   for (const [w, tag] of [[390, 'phone'], [1280, 'desktop']]) {
     const page = await newPage(browser, w);

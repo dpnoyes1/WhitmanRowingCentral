@@ -23,10 +23,17 @@ export function fillFromRead(read) {
   return out;
 }
 
+/** True when the reader saw a Concept2 erg monitor (RowErg, BikeErg, SkiErg). Erg work goes to ErgBot, never Log Run/Other (Saroja, 2026-12-02). */
+export function isErgScreen(read) {
+  const r = read || {};
+  return /\b(row|bike|ski)\s*erg\b|concept\s*2|\bpm[345]\b|ergdata/i.test([r.activity, r.app].join(' ')) || (r.flags || []).some((f) => /erg monitor/i.test(f));
+}
+
 /** The Log activity choice the photo points to, or '' when it is a run or unclear (the form keeps its own pick). */
 export function suggestActivity(activity) {
   const a = String(activity || '');
   if (/run|treadmill|jog/i.test(a)) return '';
+  if (/erg/i.test(a)) return '';
   if (/bike|cycl|ride|spin/i.test(a)) return 'Bike';
   if (/swim/i.test(a)) return 'Swim';
   if (/stair/i.test(a)) return 'Stair stepper';
@@ -55,6 +62,8 @@ export async function handleRunPhoto(req, envFn, deps = {}) {
   if (!client) return json({ status: 'unread' });
   const out = await readRunScreen({ client, bytes: Buffer.from(raw, 'base64') });
   if (!out.ok) { console.error('run photo read failed:', out.reason); return json({ status: 'unread' }); }
+  // A BikeErg photo was read as a bike ride and its rpm as heart rate (Saroja, 2026-12-02): an erg screen fills nothing here.
+  if (isErgScreen(out.read)) return json({ status: 'erg' });
   const fill = fillFromRead(out.read);
   if (!fill.dist && !fill.time && !fill.hr) return json({ status: 'unread', flags: fill.flags });
   return json({ status: 'read', ...fill, suggest: suggestActivity(fill.activity) });
