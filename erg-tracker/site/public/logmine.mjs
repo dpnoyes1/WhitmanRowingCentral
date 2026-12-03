@@ -106,6 +106,8 @@ export function openLogMine(ctx) {
             if (switched) S.activity = out.suggest;
             S.msg = (switched ? `Looks like ${out.suggest === 'Bike' ? 'a bike ride' : out.suggest === 'Swim' ? 'a swim' : 'a ' + out.suggest.toLowerCase() + ' workout'}, so Activity is now ${out.suggest}. Change it if that is wrong. ` : '') + (out.hrEstimated ? 'Read from your photo. The heart rate is an estimate from your Whoop zones: replace it with the average from Whoop if you can, then save.' : 'Read from your photo. Check the numbers, then save.');
           }
+          // An erg screen is not a run or ride (Saroja, 2026-12-02): the photo is dropped and nothing is filled in.
+          else if (out.status === 'erg') { S.photo = ''; S.photoName = ''; S.msg = ''; S.err = 'That is an erg screen. Send erg photos to ErgBot in Slack so they count as erg work. Use this page for runs, rides and other non-erg activities.'; }
           else { S.msg = ''; S.err = 'Could not read the numbers. Type them in.'; }
         } catch { S.msg = ''; S.err = 'Could not read the photo. Type the numbers in.'; }
       }

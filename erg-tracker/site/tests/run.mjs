@@ -16,7 +16,7 @@ import { handleWorkouts, cleanWorkoutBody } from '../functions/workouts.mjs';
 import { handleLog } from '../functions/log.mjs';
 import { handleAttendanceMark } from '../functions/attendance-mark.mjs';
 import { handleLogMine } from '../functions/logmine.mjs';
-import { handleRunPhoto, fillFromRead, suggestActivity } from '../functions/runphoto.mjs';
+import { handleRunPhoto, fillFromRead, suggestActivity, isErgScreen } from '../functions/runphoto.mjs';
 import { estimateHrFromZones, parseHeartRate, RUN_PHOTO_CHECK, compareRun, parseSpelledTime, distanceMeters, normalizeRunRead, parsePace, readRunScreen } from '../lib/runscreen.mjs';
 import { NO_DISTANCE, autoClock, paceText, parseDuration, fmtMin } from '../public/logmine.mjs';
 import { parseNL, buildPieces, previewOf, fromPieces } from '../public/plan.mjs';
@@ -1568,6 +1568,12 @@ test('run photo for Log activity: fills distance and time, athletes only, 404 wh
   assert.deepStrictEqual([out.status, out.time], ['read', '2:06:00']);
   out = await (await handleRunPhoto(post(athlete, { photo: jpeg }), env, { enabled: true, client: client({ ...reply, distance: '', moving_time: '', elapsed_time: '' }) })).json();
   assert.strictEqual(out.status, 'unread');
+  // Saroja, 2026-12-02: a BikeErg monitor photo on Log Run/Other saved as a Bike ride with its rpm as heart rate. An erg screen now fills nothing.
+  const bikeErg = { ...reply, app: 'Concept2 PM5', activity: 'BikeErg', distance: '5660', distance_unit: 'm', moving_time: '15:06.3', avg_pace: '2:40.1', pace_unit: '', avg_hr: '', flags: ['erg monitor'] };
+  out = await (await handleRunPhoto(post(athlete, { photo: jpeg }), env, { enabled: true, client: client(bikeErg) })).json();
+  assert.deepStrictEqual(out, { status: 'erg' });
+  assert.deepStrictEqual([{ activity: 'RowErg' }, { app: 'Concept2 PM5', activity: 'Indoor Ride' }, { app: 'ErgData' }, { activity: 'Ride', flags: ['erg monitor'] }, { activity: 'Run', app: 'Strava' }, { activity: 'Ride', app: 'Garmin Connect' }].map(isErgScreen), [true, true, true, true, false, false]);
+  assert.strictEqual(suggestActivity('BikeErg'), '', 'an erg never switches the form to Bike');
   assert.deepStrictEqual(fillFromRead({ meters: 5000, unit: 'km', movingS: 1500, flags: [] }), { dist: '5', unit: 'km', time: '25:00', hr: '', hrEstimated: false, flags: [], person: '', activity: '' });
   assert.strictEqual(fillFromRead({ meters: null, movingS: 2434, avgHr: 103, flags: [] }).hr, '103');
   // Leni, 2026-12-02: a bike screenshot must point the form at Bike, not leave the default Run.
