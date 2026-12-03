@@ -1847,7 +1847,7 @@ test('photos: the same photo sent again within 30 minutes is not saved twice', (
 test('settings page: values are checked and stored the way the Sheet code reads them', () => {
   const field = (k) => g.settingsPageField_(k);
   const parse = (k, v) => JSON.parse(JSON.stringify(g.settingsParse_(field(k), v)));
-  assert.deepStrictEqual(parse('multiplier.Run', ' 1.2 '), { value: '1.2' });
+  assert.deepStrictEqual(parse('multiplier.Run', ' 1.25 '), { value: '1.25' });
   assert.deepStrictEqual(parse('multiplier.Lifting', '0'), { value: '0' });
   assert.ok(parse('multiplier.Run', '-1').error && parse('multiplier.Run', 'abc').error && parse('multiplier.Run', '9').error);
   assert.deepStrictEqual(parse('oyo.standard.required', '60'), { value: '60' });
@@ -1883,8 +1883,8 @@ test('settings page: only listed keys change, errors block everything, unchanged
   const settings = {}; g.SETTINGS_DEFAULTS.forEach((d) => { settings[d[0]] = d[1]; });
   settings['site.coaches'] = 'Fake Coach 01/01/1980';
   const plan = (changes) => JSON.parse(JSON.stringify(g.settingsPlanSave_(settings, changes)));
-  assert.deepStrictEqual(plan({ 'multiplier.Run': '1.2' }), { updates: [], errors: {} }, 'same value is not a change');
-  assert.deepStrictEqual(plan({ 'multiplier.Run': '1.1' }).updates, [{ key: 'multiplier.Run', old: '1.2', value: '1.1' }]);
+  assert.deepStrictEqual(plan({ 'multiplier.Run': '1.25' }), { updates: [], errors: {} }, 'same value is not a change');
+  assert.deepStrictEqual(plan({ 'multiplier.Run': '1.1' }).updates, [{ key: 'multiplier.Run', old: '1.25', value: '1.1' }]);
   // keys that carry sign-in dates, Slack IDs, addresses and ids are refused
   ['site.coaches', 'site.test_password', 'slack.coach_ids', 'alerts.email', 'form.id', 'backup.folder_id', 'gms.exponent', 'nope'].forEach((k) => {
     assert.deepStrictEqual(plan({ [k]: 'x' }).errors, { [k]: 'Not a setting you can change here.' }, k);
@@ -2213,12 +2213,12 @@ test('open workout: any activity counts weighted minutes toward the day (David, 
   assert.strictEqual(g.pieceLabel(pieces[0]), 'Open: 60:00 of any activity (counted at activity multipliers)');
   assert.strictEqual(g.planIsOpen_(pieces), true);
   assert.strictEqual(g.checkAgainstPlan([], pieces, {}, {}, 'Run').matches, true, 'whatever was logged fits an open workout');
-  const settings = { 'multiplier.Run': '1.2', 'multiplier.BikeErg': '1', 'multiplier.Bike': '0.6', 'multiplier.Lifting': '0' };
-  assert.strictEqual(g.planActivityMultiplier_('Run', settings), 1.2);
+  const settings = { 'multiplier.Run': '1.25', 'multiplier.BikeErg': '1', 'multiplier.Bike': '0.6', 'multiplier.Lifting': '0' };
+  assert.strictEqual(g.planActivityMultiplier_('Run', settings), 1.25);
   assert.strictEqual(g.planActivityMultiplier_('Lifting', settings), 0, 'a 0 weight counts as 0');
   assert.strictEqual(g.planActivityMultiplier_('Erg (RowErg)', {}), 1, 'default weight when Settings has none');
   assert.strictEqual(g.planActivityMultiplier_('Mystery', {}), 1);
-  assert.strictEqual(g.planOpenCountedS_([{ Activity: 'Run', 'Work s': 3000 }], settings), 3600, '50:00 of running counts as 60:00');
+  assert.strictEqual(g.planOpenCountedS_([{ Activity: 'Run', 'Work s': 3000 }], settings), 3750, '50:00 of running counts as 62:30');
   assert.strictEqual(g.planOpenCountedS_([{ Activity: 'Run', 'Work s': 3000, Status: 'Out' }], settings), 0);
   let r = g.planOpenResult_(3600, 3600);
   assert.strictEqual(r.met, true);
@@ -2244,8 +2244,8 @@ test('open workout: any activity counts weighted minutes toward the day (David, 
   assert.deepStrictEqual(flags([E('P1', 'Erg (RowErg)', 1200)], sameDay), [], 'nothing is judged while the day is still open');
   const eighty = [E('N1', 'Erg (RowErg)', 4800, { 'Intervals': 4 })];
   assert.deepStrictEqual(flags(eighty, dayOver), [], '80 minutes counts (100% or more)');
-  const run = [E('R1', 'Run', 3000)];
-  assert.deepStrictEqual(flags(run, dayOver), [], '50:00 of running is 60:00 weighted');
+  const run = [E('R1', 'Run', 2880)];
+  assert.deepStrictEqual(flags(run, dayOver), [], '48:00 of running is 60:00 weighted');
   const under = flags([E('U1', 'Erg (RowErg)', 1500), E('U2', 'Bike', 1500)], dayOver);   // 25:00 + 25:00 x 0.75 (Bike, no HR saved) = 43.75
   assert.strictEqual(under.length, 1);
   assert.deepStrictEqual(under[0].entryIds, ['U1', 'U2'], 'one item for the athlete and day');
@@ -2253,10 +2253,13 @@ test('open workout: any activity counts weighted minutes toward the day (David, 
   // Heart-rate weighting (David, 2026-11-25): Bike at or above the full-effort average HR counts 100%.
   const hard = flags([E('U1', 'Erg (RowErg)', 1500), E('U2', 'Bike', 1500, { 'Avg HR': 145 })], dayOver);
   assert.strictEqual(hard[0].flag, 'Open workout: 50 of 60 weighted minutes (83%)');
-  assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Run', 'Avg HR': 100 }, {}), 1.2, 'Run keeps its 1.2 at any HR');
+  assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Run', 'Avg HR': 100 }, {}), 1.25, 'Run keeps its 1.25 at any HR');
   assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Swim', 'Avg HR': 144 }, {}), 0.75);
   assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Swim', 'Avg HR': 150 }, {}), 1);
   assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Other', 'Avg HR': '' }, {}), 0.75, 'no HR saved');
+  assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Other', 'Avg HR': 150 }, {}), 0.75, 'Other: typed HR with no photo stays 0.75');
+  assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Other', 'Avg HR': 145, 'Photo link': 'https://x' }, {}), 1, 'Other: 145 plus a photo counts full');
+  assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Other', 'Avg HR': 144, 'Photo link': 'https://x' }, {}), 0.75, 'Other: 144 is under the line');
   assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Swim', 'Avg HR': 130 }, { 'hr.high_bpm': '125', 'hr.low_multiplier': '0.5' }), 1, 'Settings move the line');
   assert.strictEqual(g.planEntryMultiplier_({ Activity: 'Lifting', 'Avg HR': 160 }, { 'multiplier.Lifting': '0' }), 0, 'Lifting stays 0');
   assert.strictEqual(g.planEntryMultiplier_({ Activity: 'BikeErg', 'Avg HR': 90 }, {}), 1, 'erg work is not HR-rated');

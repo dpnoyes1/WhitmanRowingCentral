@@ -5,6 +5,8 @@ import { liveSession, athleteStillActive } from '../lib/auth.mjs';
 import { callSheet } from '../lib/slack.mjs';
 import { prepPhoto } from '../lib/logphoto.mjs';
 import { plausibleProblem, clockSeconds } from '../lib/plausible.mjs';
+import { anthropicClient } from '../lib/slackphoto.mjs';
+import { readRunScreen } from '../lib/runscreen.mjs';
 
 const env = (k) => Netlify.env.get(k);
 const json = (body, status = 200) =>
@@ -58,6 +60,17 @@ export async function handleLogMine(req, envFn, deps = {}) {
   }
   const pp = await prepPhoto(body.photo, deps);
   if (pp.error) return json({ error: pp.error }, pp.status);
+  // Other (David, 2026-12-03): full weight uses the average HR the reader pulls from the photo, not a typed number.
+  // With a photo, the saved HR is the photo's (none if the reader finds none or cannot read it); with no photo a typed HR is kept for coaches but never earns full weight.
+  let hrSource = '';
+  if (form.activity === 'Other' && pp.photo && typeof body.photo === 'string') {
+    const key = envFn('ANTHROPIC_API_KEY');
+    const client = deps.client || (key ? anthropicClient(key, deps.fetchImpl || fetch) : null);
+    let read = null;
+    if (client) { try { const r = await readRunScreen({ client, bytes: Buffer.from(body.photo, 'base64') }); if (r.ok) read = r.read; } catch { read = null; } }
+    if (read && read.avgHr > 0) { form.hr = String(read.avgHr); hrSource = 'photo'; }
+    else { delete form.hr; hrSource = read ? 'none' : 'unread'; }
+  }
   const requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 60) : '';
   let out;
   try {
@@ -74,7 +87,7 @@ export async function handleLogMine(req, envFn, deps = {}) {
     console.error('log mine said:', out.error);
     return json({ error: 'The Sheet could not save that. Nothing was changed.' }, 502);
   }
-  return json({ status: 'ok', photo: pp.photo ? (out.photo || 'saved') : '' });
+  return json({ status: 'ok', photo: pp.photo ? (out.photo || 'saved') : '', ...(hrSource ? { hr: hrSource } : {}) });
 }
 
 export default (req) => handleLogMine(req, env);

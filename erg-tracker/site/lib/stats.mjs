@@ -119,7 +119,8 @@ export function weightedMinutes(e, settings) {
   if (e.type === 'OYO' && raw < oyoMinimum(e.activity)) return 0;
   // Heart-rate weighting (David, 2026-11-25): Bike, Stair stepper, Swim, Elliptical and Other count 100% when the saved
   // average HR reached the full-effort line (the feed says so in `intense`), else the lower weight, also with no HR saved.
-  if (HR_RATED.includes(e.activity)) return raw * (e.intense === true ? 1 : (settings.hrLowMultiplier ?? 0.75));
+  // Other (David, 2026-12-03) also needs a saved photo: a typed HR alone stays at the lower weight.
+  if (HR_RATED.includes(e.activity)) return raw * (e.intense === true && (e.activity !== 'Other' || e.hasPhoto === true) ? 1 : (settings.hrLowMultiplier ?? 0.75));
   const m = settings.multipliers[e.activity];
   return raw * (m === undefined ? 1 : m);
 }

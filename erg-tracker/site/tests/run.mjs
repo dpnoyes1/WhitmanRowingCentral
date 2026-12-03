@@ -169,17 +169,22 @@ test('weighted minutes: activity multiplier, modified practice, out', () => {
   // 1800 s of work over 7000 m is a 2:08/500m split, faster than 3:00, so warm-up and cool-down count (erg only).
   const base = { warmupS: 600, workS: 1800, workM: 7000, restS: 0, cooldownS: 600, status: 'Full', type: 'OYO', activity: 'Erg (RowErg)' };
   assert.strictEqual(S.rawMinutes(base), 50);
-  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run' }, st), 36);   // no warm-up or cool-down for non-erg: 30 x 1.2
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run' }, st), 37.5);   // no warm-up or cool-down for non-erg: 30 x 1.25
   assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Lifting' }, st), 0);
   // Heart-rate weighting (David, 2026-11-25): Bike, Stair stepper, Swim, Elliptical, Other: 100% at the full-effort HR, else 0.75 (also with no HR saved).
   const hrSt = { ...st, hrLowMultiplier: 0.75 };
   for (const activity of ['Bike', 'Stair stepper', 'Swim', 'Elliptical', 'Other']) {
-    assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: true }, hrSt), 30, activity + ' at high HR');
+    assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: true, hasPhoto: true }, hrSt), 30, activity + ' at high HR');
     assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: false }, hrSt), 22.5, activity + ' at low HR');
     assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: null }, hrSt), 22.5, activity + ' with no HR');
   }
+  // Other (David, 2026-12-03): full weight needs the HR line AND a saved photo; a typed HR alone stays 0.75.
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Other', intense: true, hasPhoto: false }, hrSt), 22.5, 'Other: HR but no photo');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Other', intense: true }, hrSt), 22.5, 'Other: HR, photo unknown');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Other', intense: false, hasPhoto: true }, hrSt), 22.5, 'Other: photo but low HR');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Swim', intense: true, hasPhoto: false }, hrSt), 30, 'other HR-rated activities need no photo');
   assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Swim' }, st), 22.5, 'an old feed with no HR fields: lower weight');
-  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run', intense: false }, hrSt), 36, 'Run follows its Settings multiplier, never HR');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run', intense: false }, hrSt), 37.5, 'Run follows its Settings multiplier, never HR');
   assert.strictEqual(S.weightedMinutes({ ...base, activity: 'BikeErg', intense: false, workM: 14000 }, hrSt), 50, 'erg work is not HR-rated');
   assert.strictEqual(S.weightedMinutes({ ...base, type: 'Practice', status: 'Modified', activity: 'BikeErg', workM: 14000 }, st), 50);
   assert.strictEqual(S.weightedMinutes({ ...base, type: 'Practice', status: 'Modified', activity: 'Bike', workM: '' }, st), 22.5);   // 30 x 0.75: no HR saved
@@ -232,7 +237,7 @@ test('OYO minimum piece length: run 10, bike 20, other cardio 15; practices unaf
   const st = feed.settings;
   const piece = (activity, rawMin) => ({ warmupS: 0, workS: rawMin * 60, restS: 0, cooldownS: 0, status: 'Full', type: 'OYO', activity });
   assert.strictEqual(S.weightedMinutes(piece('Run', 9), st), 0);
-  assert.strictEqual(S.weightedMinutes(piece('Run', 10), st), 12);          // 10 x 1.2
+  assert.strictEqual(S.weightedMinutes(piece('Run', 10), st), 12.5);          // 10 x 1.25
   assert.strictEqual(S.weightedMinutes(piece('Bike', 19), st), 0);
   assert.strictEqual(S.weightedMinutes(piece('Bike', 20), st), 15);         // 20 x 0.75 (no HR saved)
   assert.strictEqual(S.weightedMinutes(piece('Erg (RowErg)', 14), st), 0);
@@ -2294,8 +2299,8 @@ test('slack background: a signed DM event and a photo button reach the photo flo
 
 test('load trend: trailing average of up to 3 earlier weeks, flag above the jump %', () => {
   const st = { ...feed.settings, loadJumpPct: 15 };
-  const day = (d, min, rpe = 5) => ({ date: d, status: 'Full', type: 'OYO', activity: 'Run', workS: (min / 1.2) * 60, rpe });
-  // Weighted 60, 60, 60, 80, 66 minutes over five weeks (Run counts 1.2).
+  const day = (d, min, rpe = 5) => ({ date: d, status: 'Full', type: 'OYO', activity: 'Run', workS: (min / 1.25) * 60, rpe });
+  // Weighted 60, 60, 60, 80, 66 minutes over five weeks (Run counts 1.25).
   const es = [day('2026-09-07', 60), day('2026-09-14', 60), day('2026-09-21', 60), day('2026-09-28', 80), day('2026-10-05', 66)];
   const mondays = ['2026-08-31', '2026-09-07', '2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05'];
   const t = S.loadTrend(es, st, mondays);
@@ -3171,6 +3176,19 @@ test('log my run: athletes only, always for herself, no erg or tests, recent dat
   for (const [act, pieces, bad] of [['Run', '25:30.0, 5000', false], ['Run', '34:00.0, 0', false], ['Stair stepper', '30:00.0, 0', false], ['Swim', '30:00.0, 1500', false], ['Run', '1:00:00.0, 1000', true], ['Bike', '10:00.0, 40000', true], ['Run', '7:30:00.0, 5000', true]]) {
     res = await handleLogMine(post(athlete, { form: { ...form, activity: act, pieces } }), env, { fetchImpl: ok, now });
     assert.strictEqual((await res.json()).status === 'confirm', bad, act + ' ' + pieces);
+  }
+  // Other with a photo (David, 2026-12-03): the saved HR is the one read from the photo, never the typed number.
+  {
+    const mkClient = (avg) => ({ messages: { create: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ app: 'Garmin', person: '', activity: 'Soccer', date: '', distance: '', distance_unit: '', moving_time: '45:00', elapsed_time: '', avg_pace: '', pace_unit: '', avg_hr: avg, zones: [], flags: [] }) }], usage: { input_tokens: 1, output_tokens: 1 } }) } });
+    const sharp = null, tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64').toString('base64');
+    const other = { ...form, activity: 'Other', pieces: '45:00.0, 0', note: 'Soccer', hr: '120' };
+    for (const [avg, want, src] of [['152', '152', 'photo'], ['', undefined, 'none']]) {
+      const before = calls.length;
+      res = await handleLogMine(post(athlete, { form: other, photo: tinyPng }), env, { fetchImpl: ok, now, client: mkClient(avg) });
+      const j = await res.json();
+      assert.strictEqual(j.status, 'ok', JSON.stringify(j));
+      { assert.strictEqual(j.hr, src); assert.strictEqual(calls[before].form.hr, want, 'photo HR replaces the typed 120'); }
+    }
   }
   // Other (David, 2026-11-25): a description is required, distance is optional.
   res = await handleLogMine(post(athlete, { form: { ...form, activity: 'Other', pieces: '45:00.0, 0' } }), env, { fetchImpl: ok, now });
