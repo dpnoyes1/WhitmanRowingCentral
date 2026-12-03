@@ -40,6 +40,7 @@ function doPost(e) {
   if (body.action === 'logbook-confirm') return feedJson_(processLogbookConfirm_(body));
   if (body.action === SLACK_LOGBOOK_CONFIRM_ACTION) return feedJson_(processSlackLogbookConfirm_(body));
   if (body.action === 'logbook-accept-due') return feedJson_(processLogbookAcceptDue_());
+  if (body.action === STRAVA_ACTION) return feedJson_(processStravaActivity_(body));
   var inputs = feedInputs_();
   inputs.signLogin = feedLoginSigner_(key);
   return feedJson_(siteFeed(inputs, new Date()));
@@ -226,6 +227,7 @@ function siteFeed(inputs, asOf) {
       grade: schoolYear(r['Grad year'], asOf),
       gradYear: feedNum_(r['Grad year']),
       active: isActive_(r.Active),
+      strava: isActive_(r.Strava),   // pilot flag (Roster Strava column = Yes); the site shows Connect Strava only to these athletes
       oyoRequired: oyoRequired,
       oyoElite: oyoElite
     };

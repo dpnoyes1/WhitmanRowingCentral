@@ -107,6 +107,7 @@ export async function startServer({ port = 0 } = {}) {
         let out;
         if (hit) out = await hit[1](r, env, deps);
         else if (url.pathname.startsWith('/api/concept2/')) out = Response.json({ connected: false, pending: [], athletes: [] });
+        else if (url.pathname.startsWith('/api/strava/')) out = Response.json({ kind: 'athlete', pilot: true, connected: false, username: '' });   // athlete view of the pilot card
         else out = await handle(r, env, deps);
         res.writeHead(out.status, Object.fromEntries(out.headers));
         res.end(Buffer.from(await out.arrayBuffer()));

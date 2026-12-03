@@ -23,7 +23,9 @@ var TABS = {
 var HEADERS = {};
 HEADERS[TABS.ROSTER] = [
   'Athlete ID', 'Name', 'Slack member ID', 'Squad', 'Role', 'Active', 'Notes',
-  'Birthday', 'Grad year', 'Age group', 'School year'
+  'Birthday', 'Grad year', 'Age group', 'School year',
+  // Strava pilot (2026-12-03): Yes lets the athlete connect Strava (at most 10 at a time).
+  'Strava'
 ];
 HEADERS[TABS.ENTRIES] = [
   'Entry ID', 'Submitted at', 'Date', 'Athlete ID', 'Athlete', 'Entered by',
@@ -119,7 +121,7 @@ var ACTIVITIES = [
   ['Erg (RowErg)', 1.0],
   ['BikeErg', 1.0],
   ['Bike', 0.6],
-  ['Run', 1.2],
+  ['Run', 1.25],
   ['Stair stepper', 0.9],
   ['Swim', 0.8],
   ['Elliptical', 0.7],
@@ -224,7 +226,7 @@ var SETTINGS_DEFAULTS = [
   return ['multiplier.' + a[0], String(a[1]), 'Coaching approximation; edit freely'];
 }));
 
-/** Activities weighed by average heart rate instead of the table (David, 2026-11-25): Run stays on its multiplier (1.2), erg and Lifting are unchanged. */
+/** Activities weighed by average heart rate instead of the table (David, 2026-11-25): Run stays on its multiplier (1.25, David 2026-12-03), erg and Lifting are unchanged. */
 var HR_RATED_ACTIVITIES = ['Bike', 'Stair stepper', 'Swim', 'Elliptical', 'Other'];
 
 /**

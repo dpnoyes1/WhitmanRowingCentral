@@ -40,6 +40,12 @@ import { handleConcept2 } from '../functions/concept2.mjs';
 import { handleCallback } from '../functions/concept2-callback.mjs';
 import * as LS from '../lib/logbook-sync.mjs';
 import { handleWebhookRequest } from '../functions/concept2-webhook.mjs';
+import * as SV from '../lib/strava.mjs';
+import * as SS from '../lib/strava-sync.mjs';
+import { handleStrava } from '../functions/strava.mjs';
+import { handleStravaCallback } from '../functions/strava-callback.mjs';
+import { handleHandshake, handleEvent as handleStravaEvent } from '../functions/strava-webhook.mjs';
+import { handlePollBackground as handleStravaPoll } from '../functions/strava-poll-background.mjs';
 import photoTests from './photo.mjs';
 import askTests from './ask.mjs';
 import * as PR from '../public/practice.mjs';
@@ -169,17 +175,22 @@ test('weighted minutes: activity multiplier, modified practice, out', () => {
   // 1800 s of work over 7000 m is a 2:08/500m split, faster than 3:00, so warm-up and cool-down count (erg only).
   const base = { warmupS: 600, workS: 1800, workM: 7000, restS: 0, cooldownS: 600, status: 'Full', type: 'OYO', activity: 'Erg (RowErg)' };
   assert.strictEqual(S.rawMinutes(base), 50);
-  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run' }, st), 36);   // no warm-up or cool-down for non-erg: 30 x 1.2
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run' }, st), 37.5);   // no warm-up or cool-down for non-erg: 30 x 1.25
   assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Lifting' }, st), 0);
   // Heart-rate weighting (David, 2026-11-25): Bike, Stair stepper, Swim, Elliptical, Other: 100% at the full-effort HR, else 0.75 (also with no HR saved).
   const hrSt = { ...st, hrLowMultiplier: 0.75 };
   for (const activity of ['Bike', 'Stair stepper', 'Swim', 'Elliptical', 'Other']) {
-    assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: true }, hrSt), 30, activity + ' at high HR');
+    assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: true, hasPhoto: true }, hrSt), 30, activity + ' at high HR');
     assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: false }, hrSt), 22.5, activity + ' at low HR');
     assert.strictEqual(S.weightedMinutes({ ...base, activity, intense: null }, hrSt), 22.5, activity + ' with no HR');
   }
+  // Other (David, 2026-12-03): full weight needs the HR line AND a saved photo; a typed HR alone stays 0.75.
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Other', intense: true, hasPhoto: false }, hrSt), 22.5, 'Other: HR but no photo');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Other', intense: true }, hrSt), 22.5, 'Other: HR, photo unknown');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Other', intense: false, hasPhoto: true }, hrSt), 22.5, 'Other: photo but low HR');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Swim', intense: true, hasPhoto: false }, hrSt), 30, 'other HR-rated activities need no photo');
   assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Swim' }, st), 22.5, 'an old feed with no HR fields: lower weight');
-  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run', intense: false }, hrSt), 36, 'Run follows its Settings multiplier, never HR');
+  assert.strictEqual(S.weightedMinutes({ ...base, activity: 'Run', intense: false }, hrSt), 37.5, 'Run follows its Settings multiplier, never HR');
   assert.strictEqual(S.weightedMinutes({ ...base, activity: 'BikeErg', intense: false, workM: 14000 }, hrSt), 50, 'erg work is not HR-rated');
   assert.strictEqual(S.weightedMinutes({ ...base, type: 'Practice', status: 'Modified', activity: 'BikeErg', workM: 14000 }, st), 50);
   assert.strictEqual(S.weightedMinutes({ ...base, type: 'Practice', status: 'Modified', activity: 'Bike', workM: '' }, st), 22.5);   // 30 x 0.75: no HR saved
@@ -232,7 +243,7 @@ test('OYO minimum piece length: run 10, bike 20, other cardio 15; practices unaf
   const st = feed.settings;
   const piece = (activity, rawMin) => ({ warmupS: 0, workS: rawMin * 60, restS: 0, cooldownS: 0, status: 'Full', type: 'OYO', activity });
   assert.strictEqual(S.weightedMinutes(piece('Run', 9), st), 0);
-  assert.strictEqual(S.weightedMinutes(piece('Run', 10), st), 12);          // 10 x 1.2
+  assert.strictEqual(S.weightedMinutes(piece('Run', 10), st), 12.5);          // 10 x 1.25
   assert.strictEqual(S.weightedMinutes(piece('Bike', 19), st), 0);
   assert.strictEqual(S.weightedMinutes(piece('Bike', 20), st), 15);         // 20 x 0.75 (no HR saved)
   assert.strictEqual(S.weightedMinutes(piece('Erg (RowErg)', 14), st), 0);
@@ -2294,8 +2305,8 @@ test('slack background: a signed DM event and a photo button reach the photo flo
 
 test('load trend: trailing average of up to 3 earlier weeks, flag above the jump %', () => {
   const st = { ...feed.settings, loadJumpPct: 15 };
-  const day = (d, min, rpe = 5) => ({ date: d, status: 'Full', type: 'OYO', activity: 'Run', workS: (min / 1.2) * 60, rpe });
-  // Weighted 60, 60, 60, 80, 66 minutes over five weeks (Run counts 1.2).
+  const day = (d, min, rpe = 5) => ({ date: d, status: 'Full', type: 'OYO', activity: 'Run', workS: (min / 1.25) * 60, rpe });
+  // Weighted 60, 60, 60, 80, 66 minutes over five weeks (Run counts 1.25).
   const es = [day('2026-09-07', 60), day('2026-09-14', 60), day('2026-09-21', 60), day('2026-09-28', 80), day('2026-10-05', 66)];
   const mondays = ['2026-08-31', '2026-09-07', '2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05'];
   const t = S.loadTrend(es, st, mondays);
@@ -3172,6 +3183,19 @@ test('log my run: athletes only, always for herself, no erg or tests, recent dat
     res = await handleLogMine(post(athlete, { form: { ...form, activity: act, pieces } }), env, { fetchImpl: ok, now });
     assert.strictEqual((await res.json()).status === 'confirm', bad, act + ' ' + pieces);
   }
+  // Other with a photo (David, 2026-12-03): the saved HR is the one read from the photo, never the typed number.
+  {
+    const mkClient = (avg) => ({ messages: { create: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ app: 'Garmin', person: '', activity: 'Soccer', date: '', distance: '', distance_unit: '', moving_time: '45:00', elapsed_time: '', avg_pace: '', pace_unit: '', avg_hr: avg, zones: [], flags: [] }) }], usage: { input_tokens: 1, output_tokens: 1 } }) } });
+    const sharp = null, tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64').toString('base64');
+    const other = { ...form, activity: 'Other', pieces: '45:00.0, 0', note: 'Soccer', hr: '120' };
+    for (const [avg, want, src] of [['152', '152', 'photo'], ['', undefined, 'none']]) {
+      const before = calls.length;
+      res = await handleLogMine(post(athlete, { form: other, photo: tinyPng }), env, { fetchImpl: ok, now, client: mkClient(avg) });
+      const j = await res.json();
+      assert.strictEqual(j.status, 'ok', JSON.stringify(j));
+      { assert.strictEqual(j.hr, src); assert.strictEqual(calls[before].form.hr, want, 'photo HR replaces the typed 120'); }
+    }
+  }
   // Other (David, 2026-11-25): a description is required, distance is optional.
   res = await handleLogMine(post(athlete, { form: { ...form, activity: 'Other', pieces: '45:00.0, 0' } }), env, { fetchImpl: ok, now });
   assert.strictEqual(res.status, 422, 'Other without a description is refused');
@@ -3730,6 +3754,194 @@ test('fmtMin rounds before splitting hours and minutes', () => {
   assert.strictEqual(fmtMin(65), '1h 05m');
   assert.strictEqual(fmtMin(42.4), '42m');
   assert.strictEqual(fmtMin(null), '–');
+});
+
+// ---- Strava pilot (fake keys, fake Strava, in-memory store) ----
+const svEnv = (k) => ({
+  FEED_KEY: 'fake-key', CONCEPT2_TOKEN_KEY: 'ab'.repeat(32), STRAVA_CLIENT_ID: 'sv-client', STRAVA_CLIENT_SECRET: 'sv-secret',
+  STRAVA_TOKEN_KEY: 'cd'.repeat(32), STRAVA_VERIFY_TOKEN: 'verify-me'
+})[k];
+const svCookie = (who) => A.COOKIE + '=' + A.makeToken(A.sessionSecret(svEnv), who, Date.now(), 'Pat Example');
+/** Memory feed: A901 and A902 in the pilot, A903 not, A777 inactive. */
+async function seedPilot() {
+  clearFeedCache();
+  await getFeed(() => 'x', { fetchImpl: async () => new Response(JSON.stringify({ athletes: [
+    { id: 'A901', name: 'A901', active: true, strava: true }, { id: 'A902', name: 'A902', active: true, strava: true },
+    { id: 'A903', name: 'A903', active: true, strava: false }, { id: 'A777', name: 'A777', active: false, strava: true }] })), shared: null });
+}
+const svActivity = (over = {}) => ({ id: 9001, name: 'Evening Run', sport_type: 'Run', type: 'Run', distance: 5000.4, moving_time: 1800, elapsed_time: 1900,
+  start_date_local: '2026-12-03T17:15:00Z', average_heartrate: 150.2, has_heartrate: true, manual: false, trainer: false, ...over });
+const fakeStrava = (log = [], activities = { 9001: svActivity() }) => async (url, init = {}) => {
+  const u = String(url);
+  log.push({ url: u, body: init.body ? String(init.body) : '', auth: init.headers && init.headers.authorization });
+  if (u.endsWith('/oauth/token')) {
+    const grant = new URLSearchParams(String(init.body)).get('grant_type');
+    return Response.json(grant === 'refresh_token'
+      ? { access_token: 'sv-access-2', refresh_token: 'sv-refresh-2', expires_at: Math.floor(Date.now() / 1000) + 21600 }
+      : { access_token: 'sv-access-1', refresh_token: 'sv-refresh-1', expires_at: Math.floor(Date.now() / 1000) + 21600, athlete: { id: 4242, firstname: 'Pat', lastname: 'Example', username: 'pat_runs' } });
+  }
+  if (u.endsWith('/oauth/deauthorize')) return Response.json({});
+  if (u.includes('/api/v3/athlete/activities')) return Response.json(Object.values(activities), { headers: { 'x-readratelimit-usage': '3,30', 'x-readratelimit-limit': '100,1000' } });
+  const m = u.match(/\/api\/v3\/activities\/(\d+)/);
+  if (m) return activities[m[1]] ? Response.json(activities[m[1]]) : new Response('no', { status: 404 });
+  if (u === 'https://sheet.example/exec') return Response.json({ status: 'created', entryId: 'E1' });
+  return new Response('no', { status: 404 });
+};
+const svSheetEnv = (k) => (k === 'FEED_URL' ? 'https://sheet.example/exec' : svEnv(k));
+
+test('strava: tokens are sealed with their own key and the state is signed', () => {
+  const sealed = SV.seal(svEnv, { access: 'a-secret' });
+  assert.ok(!sealed.includes('a-secret'));
+  assert.deepStrictEqual(SV.unseal(svEnv, sealed), { access: 'a-secret' });
+  assert.strictEqual(C2.unseal(svEnv, sealed), null, 'the Concept2 key cannot open a Strava token');
+  const st = SV.makeState(svEnv, 'A901', 1_000_000);
+  assert.strictEqual(SV.readState(svEnv, st, 1_000_000 + 60_000), 'A901');
+  assert.strictEqual(SV.readState(svEnv, st.replace('A901', 'A902'), 1_000_000), null);
+});
+
+test('strava: activity types map to ours; erg, rowing and lifting are skipped', () => {
+  const m = (t) => SS.mapActivity({ sport_type: t });
+  ['Run', 'TrailRun', 'VirtualRun'].forEach((t) => assert.strictEqual(m(t), 'Run'));
+  ['Ride', 'GravelRide', 'MountainBikeRide', 'VirtualRide', 'EBikeRide'].forEach((t) => assert.strictEqual(m(t), 'Bike'));
+  assert.strictEqual(m('Swim'), 'Swim');
+  assert.strictEqual(m('Elliptical'), 'Elliptical');
+  assert.strictEqual(m('StairStepper'), 'Stair stepper');
+  ['Walk', 'Hike', 'Soccer', 'Yoga', 'Workout', 'SomethingNew'].forEach((t) => assert.strictEqual(m(t), 'Other'));
+  ['Rowing', 'VirtualRow', 'Kayaking', 'Canoeing', 'WeightTraining', ''].forEach((t) => assert.strictEqual(m(t), ''));
+  assert.strictEqual(SS.mapActivity({ type: 'Run' }), 'Run', 'older type field still works');
+});
+
+test('strava: an activity becomes our payload; short, Concept2-made and unreadable ones are skipped', () => {
+  const p = SS.normalizeActivity(svActivity());
+  assert.deepStrictEqual({ ...p }, { id: '9001', activity: 'Run', localDate: '2026-12-03', localTime: '17:15', name: 'Evening Run', timeS: 1800, distanceM: 5000, hrAvg: 150, manual: false, trainer: false, sportType: 'Run' });
+  assert.strictEqual(SS.normalizeActivity(svActivity({ has_heartrate: false, average_heartrate: undefined })).hrAvg, '');
+  assert.ok(SS.normalizeActivity(svActivity({ moving_time: 90 })).skip);
+  assert.ok(SS.normalizeActivity(svActivity({ device_name: 'Concept2 PM5' })).skip);
+  assert.ok(SS.normalizeActivity(svActivity({ sport_type: 'Rowing' })).skip);
+  assert.ok(SS.normalizeActivity(svActivity({ start_date_local: '' })).skip);
+  assert.ok(SS.normalizeActivity({}).skip);
+});
+
+test('strava: only pilot athletes can connect, and the redirect asks for activity:read only', async () => {
+  await seedPilot();
+  const store = memStore();
+  const go = (who) => handleStrava(new Request('https://x/api/strava/connect', { headers: who ? { cookie: svCookie(who) } : {} }), svEnv, { store });
+  assert.strictEqual((await go(null)).status, 401);
+  assert.strictEqual((await go('team')).status, 403, 'coaches do not connect for her');
+  assert.strictEqual((await go('A903')).status, 403, 'not in the pilot');
+  const res = await go('A901');
+  assert.strictEqual(res.status, 302);
+  const loc = new URL(res.headers.get('location'));
+  assert.strictEqual(loc.origin + loc.pathname, 'https://www.strava.com/oauth/authorize');
+  assert.strictEqual(loc.searchParams.get('scope'), 'activity:read');
+  assert.strictEqual(loc.searchParams.get('redirect_uri'), 'https://x/.netlify/functions/strava-callback');
+  assert.strictEqual(SV.readState(svEnv, loc.searchParams.get('state')), 'A901');
+  const off = await handleStrava(new Request('https://x/api/strava/connect', { headers: { cookie: svCookie('A901') } }), (k) => (k === 'STRAVA_CLIENT_SECRET' ? '' : svEnv(k)), { store });
+  assert.strictEqual(off.status, 503);
+});
+
+test('strava: callback stores sealed tokens, status shows the pilot, disconnect tells Strava', async () => {
+  await seedPilot();
+  const store = memStore(), log = [];
+  const cb = (qs, who = 'A901') => handleStravaCallback(new Request('https://x/.netlify/functions/strava-callback?' + qs, { headers: { cookie: svCookie(who) } }), svEnv, { store, fetch: fakeStrava(log) });
+  const state = SV.makeState(svEnv, 'A901');
+  assert.ok((await cb('code=c&state=' + state, 'A902')).headers.get('location').startsWith('/?strava=error'), 'her state, someone else signed in');
+  assert.ok((await cb('error=access_denied&state=' + state)).headers.get('location').startsWith('/?strava=denied'));
+  assert.ok((await cb('code=c&state=' + state + '&scope=read')).headers.get('location').startsWith('/?strava=scope'), 'activity permission unticked');
+  assert.ok((await cb('code=c&state=' + SV.makeState(svEnv, 'A903'), 'A903')).headers.get('location').startsWith('/?strava=notpilot'));
+  assert.strictEqual(store.m.size, 0);
+  const ok = await cb('code=the-code&state=' + state + '&scope=read,activity:read');
+  assert.strictEqual(ok.headers.get('location'), '/?strava=connected#/me');
+  assert.strictEqual(new URLSearchParams(log[0].body).get('code'), 'the-code');
+  assert.ok(!JSON.stringify([...store.m.values()]).includes('sv-access-1'), 'token never stored in the clear');
+  assert.strictEqual(await SV.athleteForStravaUser(store, '4242'), 'A901');
+  const st = async (who) => (await (await handleStrava(new Request('https://x/api/strava/status', { headers: { cookie: svCookie(who) } }), svEnv, { store })).json());
+  assert.deepStrictEqual(await st('A901'), { kind: 'athlete', pilot: true, connected: true, username: 'Pat Example' });
+  assert.deepStrictEqual(await st('A903'), { kind: 'athlete', pilot: false, connected: false, username: '' });
+  assert.deepStrictEqual(await st('team'), { kind: 'team', pilot: ['A901', 'A902'], connected: [{ id: 'A901', username: 'Pat Example' }], max: 10 });
+  // same Strava account for a second athlete is refused
+  const again = await cb('code=c&state=' + SV.makeState(svEnv, 'A902'), 'A902');
+  assert.ok(again.headers.get('location').startsWith('/?strava=taken'));
+  // an expiring token is refreshed
+  const t = SV.unseal(svEnv, await store.get('tok/A901'));
+  await store.set('tok/A901', SV.seal(svEnv, { ...t, expiresAt: Date.now() + 1000 }));
+  assert.strictEqual(await SV.accessTokenFor(svEnv, store, fakeStrava(log), 'A901'), 'sv-access-2');
+  // disconnect
+  const del = await handleStrava(new Request('https://x/api/strava/disconnect', { method: 'POST', headers: { cookie: svCookie('A901') } }), svEnv, { store, fetch: fakeStrava(log) });
+  assert.strictEqual(del.status, 200);
+  assert.strictEqual(store.m.size, 0);
+  assert.ok(log.some((l) => l.url.endsWith('/oauth/deauthorize')));
+});
+
+test('strava: the pilot is capped', async () => {
+  await seedPilot();
+  const store = memStore();
+  const env2 = (k) => (k === 'STRAVA_MAX_ATHLETES' ? '1' : svEnv(k));
+  await SV.saveConnection(env2, store, 'A901', { access: 'a', refresh: 'r', expiresAt: 1, athlete: { id: '1', name: 'One', username: '' } });
+  await assert.rejects(SV.saveConnection(env2, store, 'A902', { access: 'a', refresh: 'r', expiresAt: 1, athlete: { id: '2', name: 'Two', username: '' } }), SV.PilotFull);
+  await SV.saveConnection(env2, store, 'A901', { access: 'a2', refresh: 'r2', expiresAt: 1, athlete: { id: '1', name: 'One', username: '' } });   // reconnecting is fine
+  assert.strictEqual(SV.maxAthletes(svEnv), 10);
+});
+
+test('strava: webhook handshake, events and deauthorization', async () => {
+  await seedPilot();
+  const store = memStore(), log = [];
+  await SV.saveConnection(svEnv, store, 'A901', { access: 'sv-access-1', refresh: 'r', expiresAt: Date.now() + 3600_000, athlete: { id: '4242', name: 'Pat Example', username: '' } });
+  const hs = (q) => handleHandshake(new Request('https://x/api/strava/webhook?' + q), svEnv);
+  const good = await hs('hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=abc123');
+  assert.deepStrictEqual(await good.json(), { 'hub.challenge': 'abc123' });
+  assert.strictEqual((await hs('hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=abc123')).status, 403);
+  const post = (body) => handleStravaEvent(new Request('https://x/api/strava/webhook', { method: 'POST', body: JSON.stringify(body) }), svSheetEnv, { store, fetch: fakeStrava(log), wait: true });
+  assert.strictEqual((await post({ object_type: 'activity', object_id: 9001, aspect_type: 'create', owner_id: 4242 })).status, 200);
+  const sheetCalls = log.filter((l) => l.url === 'https://sheet.example/exec').map((l) => JSON.parse(l.body));
+  assert.strictEqual(sheetCalls.length, 1);
+  assert.strictEqual(sheetCalls[0].action, 'strava-activity');
+  assert.strictEqual(sheetCalls[0].athleteId, 'A901');
+  assert.strictEqual(sheetCalls[0].activity.activity, 'Run');
+  assert.strictEqual(sheetCalls[0].key, 'fake-key');
+  // the same event again (a retry) changes nothing
+  await post({ object_type: 'activity', object_id: 9001, aspect_type: 'update', owner_id: 4242 });
+  assert.strictEqual(log.filter((l) => l.url === 'https://sheet.example/exec').length, 1);
+  // an unknown Strava user does nothing; a delete goes to the Sheet
+  await post({ object_type: 'activity', object_id: 9001, aspect_type: 'create', owner_id: 1 });
+  await post({ object_type: 'activity', object_id: 9001, aspect_type: 'delete', owner_id: 4242 });
+  const last = JSON.parse(log.filter((l) => l.url === 'https://sheet.example/exec').pop().body);
+  assert.deepStrictEqual(last.activity, { id: '9001', deleted: true });
+  // she revokes access at Strava
+  await post({ object_type: 'athlete', object_id: 4242, aspect_type: 'update', owner_id: 4242, updates: { authorized: 'false' } });
+  assert.strictEqual(await SV.isConnected(store, 'A901'), false);
+  assert.strictEqual((await handleHandshake(new Request('https://x/api/strava/webhook?hub.mode=subscribe&hub.challenge=a&hub.verify_token=x'), () => '')).status, 403);
+});
+
+test('strava: the poll syncs the last days, skips erg types, sleeps overnight and backs off near a limit', async () => {
+  await seedPilot();
+  const store = memStore(), log = [];
+  await SV.saveConnection(svEnv, store, 'A901', { access: 'sv-access-1', refresh: 'r', expiresAt: Date.now() + 3600_000, athlete: { id: '4242', name: 'Pat Example', username: '' } });
+  const acts = { 9001: svActivity(), 9002: svActivity({ id: 9002, sport_type: 'Rowing' }), 9003: svActivity({ id: 9003, sport_type: 'Ride', name: 'Spin', start_date_local: '2026-12-03T07:00:00Z' }) };
+  const noon = Date.parse('2026-12-03T17:00:00Z');   // noon Eastern
+  const out = await SS.pollAll(svSheetEnv, store, fakeStrava(log, acts), { now: noon });
+  assert.strictEqual(out.sent, 2);
+  assert.strictEqual(out.skipped, 1);
+  const list = log.find((l) => l.url.includes('/athlete/activities'));
+  assert.ok(list.url.includes('after=' + Math.floor((noon - 3 * 86400000) / 1000)), '3-day window');
+  assert.strictEqual(list.auth, 'Bearer sv-access-1');
+  const again = await SS.pollAll(svSheetEnv, store, fakeStrava(log, acts), { now: noon });
+  assert.strictEqual(again.same, 2, 'unchanged activities are not sent twice');
+  const night = await SS.pollAll(svSheetEnv, store, fakeStrava([], acts), { now: Date.parse('2026-12-03T07:00:00Z') });   // 2 AM Eastern
+  assert.strictEqual(night.asleep, true);
+  assert.strictEqual(night.checked, 0);
+  assert.strictEqual(SS.nearLimit({ used: [85, 10], limit: [100, 1000] }), true);
+  assert.strictEqual(SS.nearLimit({ used: [10, 10], limit: [100, 1000] }), false);
+  assert.strictEqual(SS.nearLimit({ used: [10, 900], limit: [100, 1000] }), true, 'daily window too');
+  // the background half needs the feed key
+  assert.strictEqual((await handleStravaPoll(new Request('https://x/', { method: 'POST', body: JSON.stringify({ key: 'wrong' }) }), svEnv, { store })).error, 'unauthorized');
+});
+
+test('strava: a pilot-only refusal from the Sheet is not marked as seen', async () => {
+  const store = memStore();
+  const refuse = async () => Response.json({ status: 'refused', reason: 'not in the Strava pilot' });
+  assert.strictEqual(await SS.syncActivity(svSheetEnv, store, refuse, 'A903', svActivity()), 'refused');
+  assert.strictEqual(await store.get('seen/9001'), null);
 });
 
 for (const [name, fn] of tests) {

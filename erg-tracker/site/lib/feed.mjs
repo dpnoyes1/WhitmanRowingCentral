@@ -15,7 +15,7 @@ export const WRITE_GAP_MS = 10 * 1000;           // at most one save-triggered S
 export const SCHEDULE_MAX_AGE_MS = 5 * 60 * 1000; // idle: the scheduled check still refreshes this often
 
 // Sheet actions that change what the feed shows (David, 2026-11-30: quicker refresh after a workout or Publish).
-export const FEED_WRITE_ACTIONS = new Set(['workout-save', 'workout-unsave', 'site-log', 'slack-log', 'slack-photo', 'logbook-result',
+export const FEED_WRITE_ACTIONS = new Set(['workout-save', 'workout-unsave', 'site-log', 'slack-log', 'slack-photo', 'logbook-result', 'strava-activity',
   'logbook-confirm', 'logbook-accept-due', 'slack-logbook-confirm', 'attendance-mark', 'settings-save', 'plan-flag-action']);
 let cache = null;   // { data, at }
 let inflight = null;   // the load already under way, so a crowd of visitors shares one Sheet call (QA 2026-11-03)

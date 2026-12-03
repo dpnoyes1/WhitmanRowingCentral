@@ -96,6 +96,7 @@ export function openLogMine(ctx) {
           ${field('Time', 'time', 'inputmode="numeric" placeholder="25:30"')}</div>
         <p class="muted small" id="lm-pace">${esc(paceText(parseDuration(S.time), meters()) || 'Pace appears with distance and time.')}</p>
         ${field('Average heart rate (optional)', 'hr', 'inputmode="numeric" placeholder="150"')}
+        ${S.activity === 'Other' ? '<p class="muted small" id="lm-other-hr">Other counts at full weight only with an average heart rate of 145 or higher read from your photo. Otherwise it counts less.</p>' : ''}
         ${field('Note for coaches (optional)', 'note')}
         ${PHOTO_FIRST ? '' : photoBlock}
         ${S.err ? `<p class="error" role="alert">${esc(S.err)}</p>` : ''}${S.msg ? `<p class="notice" role="status">${esc(S.msg)}</p>` : ''}${S.ask ? `<div class="notice" role="alert"><p>${esc(S.ask)}</p><div class="actions"><button class="btn ghost" type="button" id="lm-fix">Fix it</button> <button class="btn" type="button" id="lm-anyway">It is right, save it</button></div></div>` : ''}
@@ -162,7 +163,7 @@ export function openLogMine(ctx) {
         } else {
           const when = S.date === days[0] ? 'today' : S.date === days[1] ? 'yesterday' : fmtDay(S.date);
           const what = `${S.activity === 'Other' ? 'Other: ' + S.what.trim() : S.activity}${m ? ', ' + S.dist.trim() + ' ' + UNITS[S.unit][0] : ''}, ${S.time.trim()}, ${when}`;
-          S.done = { what, pace, already: false, savedAt: '', photo: out.photo === 'failed' ? 'The photo could not be saved.' : out.photo ? 'Your photo was saved too.' : '' };
+          S.done = { what, pace, already: false, savedAt: '', photo: (out.photo === 'failed' ? 'The photo could not be saved.' : out.photo ? 'Your photo was saved too.' : '') + (out.hr === 'photo' ? ' Heart rate counted from your photo.' : out.hr ? ' No average heart rate could be read from the photo, so it counts at the lower weight.' : '') };
           Object.assign(S, { what: '', dist: '', time: '', hr: '', note: '', photo: '', photoName: '', msg: '', ask: '', confirmed: false, rid: rid() });
         }
       } catch { S.err = 'Could not reach the site. Nothing was saved.'; }
