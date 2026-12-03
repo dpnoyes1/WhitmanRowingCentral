@@ -63,7 +63,7 @@ function seasonBestWatts(benchmarks, athleteId, base, onDate, yearStartMMDD) {
 /**
  * Open workouts (David, 2026-11-23: "60' of work in any format"). A Workouts row with Work type Open and Work
  * = the target in counted time (like 60:00). Every Practice entry the athlete logs that day, any activity and
- * any shape, counts its work time x its activity multiplier toward the target (50:00 of running at 1.2 is 60:00).
+ * any shape, counts its work time x its activity multiplier toward the target (48:00 of running at 1.25 is 60:00).
  * 100% or more is Completed; the plan check judges it once, when the day is over (planOpenDayItems_ in PlanFlags.gs).
  */
 var PLAN_OPEN_ACTIVITY = 'Any activity';
@@ -86,6 +86,8 @@ function planEntryMultiplier_(entry, settings) {
   var high = parseFloat(st['hr.high_bpm']); if (isNaN(high)) high = 145;
   var low = parseFloat(st['hr.low_multiplier']); if (isNaN(low)) low = 0.75;
   var hr = parseFloat(entry['Avg HR']);
+  // Other (David, 2026-12-03) also needs a saved photo: a typed HR alone stays at the low multiplier.
+  if (activity === 'Other' && !String(entry['Photo link'] || '').trim()) return low;
   return !isNaN(hr) && hr >= high ? 1 : low;
 }
 

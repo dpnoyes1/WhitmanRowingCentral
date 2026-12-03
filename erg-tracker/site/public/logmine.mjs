@@ -96,6 +96,7 @@ export function openLogMine(ctx) {
           ${field('Time', 'time', 'inputmode="numeric" placeholder="25:30"')}</div>
         <p class="muted small" id="lm-pace">${esc(paceText(parseDuration(S.time), meters()) || 'Pace appears with distance and time.')}</p>
         ${field('Average heart rate (optional)', 'hr', 'inputmode="numeric" placeholder="150"')}
+        ${S.activity === 'Other' ? '<p class="muted small" id="lm-other-hr">Other counts at full weight only with an average heart rate of 145 or higher and a photo that shows it. Otherwise it counts less.</p>' : ''}
         ${field('Note for coaches (optional)', 'note')}
         ${PHOTO_FIRST ? '' : photoBlock}
         ${S.err ? `<p class="error" role="alert">${esc(S.err)}</p>` : ''}${S.msg ? `<p class="notice" role="status">${esc(S.msg)}</p>` : ''}${S.ask ? `<div class="notice" role="alert"><p>${esc(S.ask)}</p><div class="actions"><button class="btn ghost" type="button" id="lm-fix">Fix it</button> <button class="btn" type="button" id="lm-anyway">It is right, save it</button></div></div>` : ''}

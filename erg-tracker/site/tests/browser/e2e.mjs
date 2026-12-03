@@ -304,6 +304,7 @@ flow('log activity: Other needs a description, distance is optional (David, 2026
     await page.selectOption('[data-f=activity]', 'Other');
     await page.waitForSelector('[data-f=what]');
     assert.equal(await page.getAttribute('[data-f=dist]', 'placeholder'), 'optional');
+    assert.match(await page.textContent('#lm-other-hr'), /145 or higher and a photo/);
     if (process.env.SHOTS) await page.locator('#logmine').screenshot({ path: `${process.env.SHOTS}/other-${tag}.png` });
     await page.locator('[data-f=time]').pressSequentially('45:00');
     await page.click('#logmine button[type=submit]');
