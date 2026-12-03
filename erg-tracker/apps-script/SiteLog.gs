@@ -148,8 +148,9 @@ function processSiteLog_(body) {
     if (self) {
       var again = siteDuplicateEntry_(readObjects_(TABS.ENTRIES), id, result.entry);
       if (again) return { status: 'already', savedAt: siteSavedAtText_(again['Submitted at']), entryId: again['Entry ID'] };
-      // Strava already saved this workout (pilot): keep Strava's numbers, add her photo to that entry if it has none.
-      var sv = stravaTwinOfManual_(readObjects_(TABS.ENTRIES), id, { date: isDate_(result.entry.Date) ? dayKey_(result.entry.Date) : '', activity: result.entry.Activity, workS: result.entry['Work s'], workM: result.entry['Work m'] });
+      // A more direct source (Logbook, Garmin, Coros, Strava) already saved this workout: keep its numbers, add her photo to that entry if it has none.
+      var sv = crossFindTwin_(readObjects_(TABS.ENTRIES), id, { date: isDate_(result.entry.Date) ? dayKey_(result.entry.Date) : '', activity: result.entry.Activity, workS: result.entry['Work s'], workM: result.entry['Work m'], source: 'Site' });
+      if (sv && (crossRank_(sv.Source) >= crossRank_('Site') || crossDecide_(sv.Source, 'Site', sv.Activity, result.entry.Activity) !== 'drop')) sv = null;   // only a more direct source counts
       if (sv) {
         var svFound = body.photo && !String(sv['Photo link'] || '').trim() ? findEntryBy_('Entry ID', sv['Entry ID']) : null;
         if (svFound) { try { setPhotoLink_(svFound, savePhotoCopy_(body.photo, sv['Entry ID'])); } catch (err) { /* the entry itself is already saved */ } }

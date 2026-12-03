@@ -195,7 +195,16 @@ function photoBeforeWrite_(photoBase64) {
   return function (result) {
     var e = result.entry;
     var twin = photoFindLogbookTwin_(photoEntryShape_(e, result.intervals), readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS));
-    if (!twin) return null;
+    if (!twin) {   // a watch or Strava already saved this workout (David 2026-12-03: most direct source wins)
+      var cross = crossFindTwin_(readObjects_(TABS.ENTRIES), e['Athlete ID'], { date: isDate_(e.Date) ? dayKey_(e.Date) : '', activity: e.Activity, workS: e['Work s'], workM: e['Work m'], source: 'Slack' });
+      if (!cross || ['Strava', 'Garmin', 'Coros'].indexOf(String(cross.Source)) < 0) return null;
+      if (crossDecide_(cross.Source, 'Slack', cross.Activity, e.Activity) === 'replace') {   // an erg photo outranks its ride copy: the copy goes
+        var gone = findEntryBy_('Entry ID', cross['Entry ID']);
+        if (gone) { deleteEntry_(gone); logChange_({ Who: 'slack', Tab: TABS.ENTRIES, 'Row ID': String(cross['Entry ID']), Note: cross.Source + ' copy removed: the erg photo is the same workout (' + e['Athlete'] + ')' }); }
+        return null;
+      }
+      twin = cross;
+    }
     var found = findEntryBy_('Entry ID', twin['Entry ID']);
     var out = { status: 'merged', entryId: String(twin['Entry ID']), athlete: String(twin.Athlete), pieces: result.intervals.length, photo: 'none' };
     if (found && photoBase64 && !String(twin['Photo link'] || '').trim()) {

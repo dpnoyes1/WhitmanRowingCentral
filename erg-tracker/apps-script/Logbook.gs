@@ -330,6 +330,7 @@ function processLogbookResult_(body) {
     });
     if (rows.skip) return { status: 'skipped', reason: rows.skip };
     if (existing) deleteEntry_(existing);
+    crossDropWatchCopies_(rows.entry, roster['Athlete ID']);   // a Strava, Garmin or Coros copy of this erg session saved first goes (Logbook is the most direct source)
     photoTakeOverFromSlack_(rows);   // a Slack photo of this same workout moves onto the Logbook entry
     appendObject_(TABS.ENTRIES, rows.entry);
     appendObjects_(TABS.INTERVALS, rows.intervals);
@@ -640,4 +641,18 @@ function processLogbookPending_(body) {
   mine.forEach(function (e) { ids[e['Entry ID']] = true; });
   var intervals = readObjects_(TABS.INTERVALS).filter(function (iv) { return ids[iv['Entry ID']]; });
   return { status: 'ok', pending: logbookPendingFor(mine, intervals, body.athleteId) };
+}
+
+/** Removes Strava, Garmin and Coros entries that are the same erg session as a Logbook entry about to be saved (under the lock). */
+function crossDropWatchCopies_(entry, athleteId) {
+  try {
+    crossLogbookTwins_(readObjects_(TABS.ENTRIES), athleteId, entry).forEach(function (e) {
+      var found = findEntryBy_('Entry ID', e['Entry ID']);
+      if (!found) return;
+      deleteEntry_(found);
+      logChange_({ Who: 'logbook', Tab: TABS.ENTRIES, 'Row ID': String(e['Entry ID']), Note: e.Source + ' copy removed: Logbook has the same workout (' + String(e['Response ID']) + ')' });
+    });
+  } catch (err) {
+    logChange_({ Who: 'logbook', Tab: TABS.ENTRIES, 'Row ID': '', Note: 'CROSS-SOURCE CHECK ERROR: ' + err.message });
+  }
 }
