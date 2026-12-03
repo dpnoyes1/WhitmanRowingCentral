@@ -17,7 +17,8 @@ Rules:
 - Copy numbers exactly as shown, as text. Do not round, convert or fix them.
 - "total" is the summary row above the line, with the WORKING time (rest is never in it) and the total work meters. On an interval screen the header "Total Time" includes rest: never use it for "total". Heart rate, stroke rate on the big live display and the large live pace are a single instant: ignore them.
 - "title" is the workout name printed under the screen's own heading (for example "20:00", "2000m" or "4x500m/2:00r"). The words "View Detail" at the top of the screen are the screen heading, never the title. If no workout name is printed, use "".
-- "split_label" is the unit printed next to the split column: "/500m" or "/1000m". If you cannot see it, use "".
+- "split_label" is the unit printed next to the split column: "/500m" or "/1000m". A BikeErg screen shows "/1000m" with an "rpm" column; a rower shows "/500m" with "s/m". Read the label digit by digit: "/1000m" has four digits. If you cannot see it, use "".
+- "rate_label" is the unit printed next to the stroke-rate column: "s/m" (rower) or "rpm" (BikeErg). If you cannot see it, use "".
 - "pieces" are the rows of the detail list under the line, in order: one per split for a single piece, one per interval for an interval workout. Never include the summary row above the line (it is the sum of the rows beneath it) as a piece. Include only rows you can see. Never invent rows.
 - The meters column on a single-piece detail screen is often a running total (500, 1000, 1500, 2000). Set "meters_column" to "cumulative" when each row is larger than the one before it and ends at the total, "per_piece" when each row is that piece's own distance, and "none" if there is no meters column. Report the numbers as shown either way.
 - The time column of a single-piece detail screen can also be a running clock (4:00.0, 8:00.0, 12:00.0 ... ending at the total time). Those rows are checkpoints of one piece, not separate pieces: copy them as shown.
@@ -40,11 +41,12 @@ const PIECE = {
 export const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'date', 'split_label', 'total', 'total_time_incl_rest', 'rest_meters', 'meters_column', 'pieces', 'flags'],
+  required: ['title', 'date', 'split_label', 'rate_label', 'total', 'total_time_incl_rest', 'rest_meters', 'meters_column', 'pieces', 'flags'],
   properties: {
     title: str,
     date: str,
     split_label: str,
+    rate_label: str,
     total: {
       type: 'object',
       additionalProperties: false,
@@ -78,6 +80,14 @@ export function machineFromSplitLabel(label) {
   const t = String(label || '').replace(/\s/g, '').toLowerCase();
   if (t === '/500m' || t === '500m') return 'RowErg';
   if (t === '/1000m' || t === '1000m') return 'BikeErg';
+  return null;
+}
+
+/** Which machine the cadence unit points to: "rpm" is a BikeErg, "s/m" a rower (David, 2026-12-03). */
+export function machineFromRateLabel(label) {
+  const t = String(label || '').replace(/[\s.]/g, '').toLowerCase();
+  if (t === 'rpm') return 'BikeErg';
+  if (t === 's/m' || t === 'spm') return 'RowErg';
   return null;
 }
 
@@ -131,7 +141,8 @@ export function normalizeRead(raw) {
   return {
     title: String(raw.title || '').trim(),
     date: String(raw.date || '').trim(),
-    machine: label,
+    machine: label || machineFromRateLabel(raw.rate_label),
+    rateUnit: machineFromRateLabel(raw.rate_label) === 'BikeErg' ? 'rpm' : machineFromRateLabel(raw.rate_label) === 'RowErg' ? 's/m' : '',
     totalTimeS,
     totalMeters,
     avgSplitS: parseClock(total.avg_split),

@@ -275,9 +275,47 @@ export default function photoTests(test) {
     const bike = read({ split_label: '/1000m', title: '4000m', total: { time: '8:00.0', meters: 4000, avg_split: '2:00.0', avg_rate: 80 }, pieces: [] });
     assert.strictEqual(bike.machine, 'BikeErg');
     assert.strictEqual(C.runChecks(bike, { today: TODAY }).status, 'clean');
-    // the same numbers read as a rower would not add up
-    const row = { ...bike, machine: 'RowErg' };
+    // the same numbers on a screen that prints s/m (a rower) do not add up
+    const row = { ...bike, machine: 'RowErg', avgRate: 24, rateUnit: 's/m' };
     assert.strictEqual(C.runChecks(row, { today: TODAY }).status, 'hold');
+  });
+
+  test('photo: a BikeErg screen misread as /500m saves as BikeErg when the time is exactly double', () => {
+    // made-up numbers: a 15:00 BikeErg piece at 2:13.4/1000m, 68 rpm, label read as /500m
+    const misread = read({ split_label: '/500m', title: '15:00', total: { time: '15:00.5', meters: 6750, avg_split: '2:13.4', avg_rate: 68 }, pieces: [] });
+    assert.strictEqual(misread.machine, 'RowErg');
+    const res = C.runChecks(misread, { today: TODAY });
+    assert.strictEqual(res.read.machine, 'BikeErg');
+    assert.strictEqual(res.status, 'clean', JSON.stringify(res.issues));
+    const n = res.issues.find((i) => i.code === 'machine_by_pace');
+    assert.ok(n && n.level === 'note' && n.coaches && n.athlete === '' && /saved as BikeErg/.test(n.coach), n && n.coach);
+    // exactly double is the clue on its own (David, 2026-12-03): a low cadence number does not stop it
+    const low = C.runChecks({ ...misread, avgRate: 22 }, { today: TODAY });
+    assert.strictEqual(low.read.machine, 'BikeErg');
+    assert.ok(/exactly twice/.test(low.issues.find((i) => i.code === 'machine_by_pace').coach));
+    // a time that fits neither unit keeps the hold
+    assert.strictEqual(C.runChecks({ ...misread, totalTimeS: 700 }, { today: TODAY }).status, 'hold');
+  });
+
+  test('photo: the rpm cadence label (instead of s/m) marks a BikeErg even when /1000m was read as /500m', () => {
+    const base = { split_label: '/500m', title: '15:00', total: { time: '15:00.5', meters: 6750, avg_split: '2:13.4', avg_rate: 68 }, pieces: [] };
+    const rpm = read({ ...base, rate_label: 'rpm' });
+    assert.strictEqual(rpm.machine, 'RowErg');
+    assert.strictEqual(rpm.rateUnit, 'rpm');
+    const res = C.runChecks(rpm, { today: TODAY });
+    assert.strictEqual(res.read.machine, 'BikeErg');
+    assert.strictEqual(res.status, 'clean', JSON.stringify(res.issues));
+    assert.ok(/says rpm/.test(res.issues.find((i) => i.code === 'machine_by_pace').coach));
+    // the label alone is enough: even a low cadence number does not stop it
+    assert.strictEqual(C.runChecks(read({ ...base, rate_label: 'rpm', total: { ...base.total, avg_rate: 40 } }), { today: TODAY }).read.machine, 'BikeErg');
+    // s/m means a rower: the number alone no longer switches it, so it stays held
+    assert.strictEqual(C.runChecks(read({ ...base, rate_label: 's/m' }), { today: TODAY }).status, 'hold');
+    // no split label at all: the cadence label names the machine
+    assert.strictEqual(read({ ...base, split_label: '', rate_label: 'rpm' }).machine, 'BikeErg');
+    assert.strictEqual(read({ ...base, split_label: '', rate_label: 's/m' }).machine, 'RowErg');
+    // rpm label, but the time fits only /500m: the numbers disagree, keep the hold
+    const rower = { ...rpm, totalTimeS: 750, avgSplitS: 111.1, totalMeters: 3375 };
+    assert.strictEqual(C.runChecks(rower, { today: TODAY }).read.machine, 'RowErg');
   });
 
   test('photo: missing numbers are calculated and marked', () => {

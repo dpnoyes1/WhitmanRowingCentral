@@ -142,13 +142,35 @@ const issue = (code, level, athlete, coach, coaches = true) => ({ code, level, c
 const resend = 'Please send a clearer photo, or ask your coach.';
 
 /**
+ * A BikeErg screen misread as a rower (its "/1000m" taken for "/500m", bug 2026-12-02).
+ * The clue David named (2026-12-03): the screen prints "rpm" instead of "s/m" next to the cadence.
+ * When the reader saw "rpm" on a read that says RowErg, it is a BikeErg, unless the time fits only a
+ * /500m split. When the reader did not see the cadence label, the time being exactly twice what the
+ * /500m split gives (it fits only a /1000m split) is enough (David, 2026-12-03). "s/m" keeps a rower. Pure.
+ */
+export function bikeByPace(read) {
+  const fits = (d) => {
+    const gap = read.totalTimeS - (read.totalMeters / d) * read.avgSplitS;
+    return gap <= 0.1 * (read.totalMeters / d) + 0.3 && gap >= -0.3;
+  };
+  if (read.machine !== 'RowErg' || read.totalTimeS == null || !read.totalMeters || !read.avgSplitS) return { read, switched: false };
+  const label = read.rateUnit === 'rpm';
+  if (read.rateUnit === 's/m') return { read, switched: false };
+  const only500 = fits(500) && !fits(1000), only1000 = fits(1000) && !fits(500);
+  if (label ? only500 : !only1000) return { read, switched: false };
+  return { read: { ...read, machine: 'BikeErg' }, switched: true, from: read.machine, byLabel: label };
+}
+
+/**
  * Run every check. ctx: { today: 'YYYY-MM-DD', priorTotals: [{ timeS, meters }] }.
  * Returns { read (with missing numbers filled), issues, status } where status is the
  * worst level: 'hold' | 'ask' | 'clean' (flag and note still save).
  */
 export function runChecks(input, ctx) {
-  let read = fillMissing(input);
+  const bike = bikeByPace(input);
+  let read = fillMissing(bike.read);
   const issues = [];
+  if (bike.switched) issues.push(issue('machine_by_pace', 'note', '', bike.byLabel ? `Read as ${bike.from}, but the cadence column says rpm (a BikeErg): saved as BikeErg` : `Read as ${bike.from}, but the time is exactly twice what that split gives, so the split is /1000m (a BikeErg): saved as BikeErg`, true));
   const sub = dropSubtotal(read);
   read = sub.read;
   if (sub.dropped) issues.push(issue('subtotal_dropped', 'note', '', `The summary row (${sub.dropped.meters != null ? sub.dropped.meters + ' m, ' : ''}${formatClock(sub.dropped.timeS)}) was not counted as a piece`, true));
