@@ -487,6 +487,7 @@ function feedLogged_(inputs, yearStart, s) {
     out.push({
       id: String(e['Entry ID']), athleteId: e['Athlete ID'], date: feedDay_(e.Date),
       workout: pieces.length ? pieces[0].name : '', rowErg: rowErg, test: test,
+      restM: feedNum_(e['Rest m']),   // erg-screen box (David, 2026-12-03): the "rNNN" line
       matches: c ? c.matches : null, reason: c ? c.reason : '', hit: c && (rowErg || isRun) && !test ? c.hit : null,
       pieces: pieces.map(function (p) {
         var t = pieceTargetFromBases(p, bases, s);
@@ -497,6 +498,7 @@ function feedLogged_(inputs, yearStart, s) {
         var row = c && (rowErg || isRun) && !test ? c.intervals[i] : null;
         return {
           n: i + 1, piece: i < owner.length ? owner[i] : null, workS: ws, workM: wm,
+          restS: feedNum_(iv['Rest s']), rate: feedNum_(iv['Avg rate']),
           splitS: rowErg && ws && wm ? Math.round((ws * 5000) / wm) / 10 : null,
           status: row ? row.status : ''
         };

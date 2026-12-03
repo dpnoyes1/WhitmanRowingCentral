@@ -3944,6 +3944,34 @@ test('strava: a pilot-only refusal from the Sheet is not marked as seen', async 
   assert.strictEqual(await store.get('seen/9001'), null);
 });
 
+import { screenModel, screenHtml, clock } from '../public/pm5screen.mjs';
+
+test('erg screen: 2x40 with rest draws summary, two pieces and the rest line (dummy numbers)', () => {
+  const d = { rowErg: true, restM: 280, intervals: [
+    { workS: 2400, workM: 9846, restS: 240, rate: 18 }, { workS: 2400, workM: 9892, restS: 240, rate: 18 }] };
+  const m = screenModel(d, '2026-12-03');
+  assert.strictEqual(m.title, '2x40:00/4:00r');
+  assert.strictEqual(m.date, 'Dec 03 2026');
+  assert.strictEqual(m.total, '1:28:00.0');
+  assert.deepStrictEqual(m.summary, { time: '1:20:00.0', meter: '19738', split: '2:01.6', rate: '18' });
+  assert.strictEqual(m.rows[0].split, '2:01.9');
+  assert.strictEqual(m.restM, 280);
+  const html = screenHtml(d, '2026-12-03');
+  assert.ok(html.includes('r280') && html.includes('9892') && html.includes('View Detail'));
+});
+
+test('erg screen: distance pieces, one piece, missing rate, and cases that draw nothing', () => {
+  const four = { rowErg: true, intervals: [1, 2, 3, 4].map(() => ({ workS: 475, workM: 2000, restS: 180, rate: 26 })) };
+  assert.strictEqual(screenModel(four, '2026-12-01').title, '4x2000m/3:00r');
+  const one = screenModel({ rowErg: true, intervals: [{ workS: 1200, workM: 5000 }] }, '2026-12-01');
+  assert.deepStrictEqual(one.rows, []);
+  assert.strictEqual(one.summary.rate, '');
+  assert.strictEqual(screenModel({ rowErg: false, intervals: four.intervals }, '2026-12-01'), null);
+  assert.strictEqual(screenModel({ rowErg: true, intervals: [] }, '2026-12-01'), null);
+  assert.strictEqual(screenHtml(null, '2026-12-01'), '');
+  assert.strictEqual(clock(59.99), '0:59.9');
+});
+
 for (const [name, fn] of tests) {
   try { await fn(); passed++; } catch (err) { console.error('FAIL', name); throw err; }
 }
