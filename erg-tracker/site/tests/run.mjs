@@ -3177,6 +3177,19 @@ test('log my run: athletes only, always for herself, no erg or tests, recent dat
     res = await handleLogMine(post(athlete, { form: { ...form, activity: act, pieces } }), env, { fetchImpl: ok, now });
     assert.strictEqual((await res.json()).status === 'confirm', bad, act + ' ' + pieces);
   }
+  // Other with a photo (David, 2026-12-03): the saved HR is the one read from the photo, never the typed number.
+  {
+    const mkClient = (avg) => ({ messages: { create: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ app: 'Garmin', person: '', activity: 'Soccer', date: '', distance: '', distance_unit: '', moving_time: '45:00', elapsed_time: '', avg_pace: '', pace_unit: '', avg_hr: avg, zones: [], flags: [] }) }], usage: { input_tokens: 1, output_tokens: 1 } }) } });
+    const sharp = null, tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64').toString('base64');
+    const other = { ...form, activity: 'Other', pieces: '45:00.0, 0', note: 'Soccer', hr: '120' };
+    for (const [avg, want, src] of [['152', '152', 'photo'], ['', undefined, 'none']]) {
+      const before = calls.length;
+      res = await handleLogMine(post(athlete, { form: other, photo: tinyPng }), env, { fetchImpl: ok, now, client: mkClient(avg) });
+      const j = await res.json();
+      assert.strictEqual(j.status, 'ok', JSON.stringify(j));
+      { assert.strictEqual(j.hr, src); assert.strictEqual(calls[before].form.hr, want, 'photo HR replaces the typed 120'); }
+    }
+  }
   // Other (David, 2026-11-25): a description is required, distance is optional.
   res = await handleLogMine(post(athlete, { form: { ...form, activity: 'Other', pieces: '45:00.0, 0' } }), env, { fetchImpl: ok, now });
   assert.strictEqual(res.status, 422, 'Other without a description is refused');
