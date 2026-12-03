@@ -142,7 +142,7 @@ const issue = (code, level, athlete, coach, coaches = true) => ({ code, level, c
 const resend = 'Please send a clearer photo, or ask your coach.';
 
 /**
- * A BikeErg screen misread as a rower (its "/1000m" taken for "/500m", Nazgol 2026-12-02: 6753 m at 2:13.4 in 15:01.9).
+ * A BikeErg screen misread as a rower (its "/1000m" taken for "/500m", bug 2026-12-02).
  * When the time fits only a /1000m split and the cadence is a bike's (45+ rpm; rowers rate 16-40), it is a BikeErg.
  * A rower's rate keeps the /500m read, so a real misread still holds. Pure.
  */

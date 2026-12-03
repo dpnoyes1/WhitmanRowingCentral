@@ -281,7 +281,7 @@ export default function photoTests(test) {
   });
 
   test('photo: a BikeErg screen misread as /500m saves as BikeErg when only /1000m adds up and the rpm is a bike\'s', () => {
-    // made-up numbers in the shape of the 2026-12-02 screen: 6750 m at 2:13.4/1000m in 15:00.5, 68 rpm, label read as /500m
+    // made-up numbers: a 15:00 BikeErg piece at 2:13.4/1000m, 68 rpm, label read as /500m
     const misread = read({ split_label: '/500m', title: '15:00', total: { time: '15:00.5', meters: 6750, avg_split: '2:13.4', avg_rate: 68 }, pieces: [] });
     assert.strictEqual(misread.machine, 'RowErg');
     const res = C.runChecks(misread, { today: TODAY });
