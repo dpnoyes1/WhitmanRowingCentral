@@ -6,7 +6,7 @@ const assert = require('assert');
 
 const dir = path.join(__dirname, '..', 'apps-script');
 const ctx = vm.createContext({ console });
-['Config.gs', 'Time.gs', 'Gms.gs', 'Sheet.gs', 'Form.gs', 'Submit.gs', 'Setup.gs', 'Plan.gs', 'PlanSheet.gs', 'Profile.gs', 'Dummy.gs', 'TeamGms.gs', 'Regatta.gs', 'Feed.gs', 'Ops.gs', 'Logbook.gs', 'PlanFlags.gs', 'SlackLog.gs', 'Photos.gs', 'SlackPhoto.gs', 'SettingsPage.gs', 'Weights.gs', 'SiteLog.gs', 'WorkoutBuilder.gs', 'AttendanceMark.gs'].forEach(f =>
+['Config.gs', 'Time.gs', 'Gms.gs', 'Sheet.gs', 'Form.gs', 'Submit.gs', 'Setup.gs', 'Plan.gs', 'PlanSheet.gs', 'Profile.gs', 'Dummy.gs', 'TeamGms.gs', 'Regatta.gs', 'Feed.gs', 'Ops.gs', 'Logbook.gs', 'Strava.gs', 'PlanFlags.gs', 'SlackLog.gs', 'Photos.gs', 'SlackPhoto.gs', 'SettingsPage.gs', 'Weights.gs', 'SiteLog.gs', 'WorkoutBuilder.gs', 'AttendanceMark.gs'].forEach(f =>
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const g = ctx;
 
@@ -618,7 +618,7 @@ test('profile: school year rolls over July 1', () => {
 test('profile: roster columns appended and formulas reference them', () => {
   const h = g.HEADERS[g.TABS.ROSTER];
   assert.strictEqual(h.slice(0, 7).join(), 'Athlete ID,Name,Slack member ID,Squad,Role,Active,Notes');
-  assert.strictEqual(h.slice(7).join(), 'Birthday,Grad year,Age group,School year');
+  assert.strictEqual(h.slice(7).join(), 'Birthday,Grad year,Age group,School year,Strava');
   // a live Sheet that still has the retired OYO columns loses exactly those, last first
   const live = JSON.parse(JSON.stringify(g.retiredColumnsIn_(['Athlete ID', 'Name', 'Slack member ID', 'Squad', 'Role', 'OYO group', 'OYO required min', 'OYO elite min', 'Active', 'Notes'], g.RETIRED_ROSTER_COLUMNS)));
   assert.deepStrictEqual(live, [8, 7, 6]);
@@ -2515,4 +2515,86 @@ test('photo splits: a "?" split in a note means no splits, never an error (Dec 2
   const e = (id, src, note) => ({ e: { 'Entry ID': id, Source: src, 'Coach note': note }, ivs: [{ 'Entry ID': id, 'Interval #': 1, 'Work s': 1200, 'Work m': 4800 }], i: 0, t: 0 });
   assert.strictEqual(g.planDedupeItems_([e('L1', 'Logbook', 'Splits: 2:05.0, 2:05.0'), e('P1', 'Slack', 'Splits: 2:05.0, ?')]).length, 1);
 });
+
+// ---- Strava pilot (2026-12-03) ----
+const svP = (over = {}) => ({ id: '9001', activity: 'Run', localDate: '2026-10-29', localTime: '17:15', name: 'Evening Run', timeS: 1800, distanceM: 5000, hrAvg: 150, manual: false, sportType: 'Run', ...over });
+const dayOf = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+
+test('strava: a run inside the practice window is Practice and counts right away', () => {
+  const r = g.stravaRows(svP(), { ...lbCtx(), runPlanned: false });
+  assert.strictEqual(r.entry['Session type'], 'Practice');
+  assert.strictEqual(r.entry.Source, 'Strava');
+  assert.strictEqual(r.entry['Review status'], '', 'no tap needed');
+  assert.strictEqual(r.entry['Response ID'], 'strava:9001');
+  assert.strictEqual(r.entry.Activity, 'Run');
+  assert.strictEqual(r.entry['Work s'], 1800);
+  assert.strictEqual(r.entry['Work m'], 5000);
+  assert.strictEqual(r.entry['Avg HR'], 150);
+  assert.strictEqual(r.intervals.length, 1);
+  assert.strictEqual(r.intervals[0]['Work s'], 1800);
+});
+
+test('strava: outside the window is OYO, except a run on a day a run is planned', () => {
+  const morning = svP({ localTime: '6:30' });
+  assert.strictEqual(g.stravaRows(morning, { ...lbCtx(), runPlanned: false }).entry['Session type'], 'OYO');
+  assert.strictEqual(g.stravaRows(morning, { ...lbCtx(), runPlanned: true }).entry['Session type'], 'Practice');
+  const ride = svP({ activity: 'Bike', localTime: '6:30', sportType: 'Ride' });
+  assert.strictEqual(g.stravaRows(ride, { ...lbCtx(), runPlanned: true }).entry['Session type'], 'OYO', 'only a run takes the planned-run default');
+});
+
+test('strava: a possible make-up is saved as OYO with a note, never pending', () => {
+  const ctx = lbCtx();
+  const r = g.stravaRows(svP({ localDate: '2026-10-31', localTime: '9:00' }), { ...ctx, runPlanned: false });
+  assert.strictEqual(r.entry['Review status'], '');
+  assert.ok(['OYO'].includes(r.entry['Session type']));
+});
+
+test('strava: erg, lifting and tiny activities are not imported', () => {
+  assert.ok(g.stravaRows(svP({ activity: 'BikeErg' }), { ...lbCtx() }).skip);
+  assert.ok(g.stravaRows(svP({ activity: 'Erg (RowErg)' }), { ...lbCtx() }).skip);
+  assert.ok(g.stravaRows(svP({ activity: 'Lifting' }), { ...lbCtx() }).skip);
+  assert.ok(g.stravaRows(svP({ timeS: 90 }), { ...lbCtx() }).skip);
+});
+
+test('strava: HR sets the weight for a bike ride the same way a screenshot does', () => {
+  const hard = g.stravaRows(svP({ activity: 'Bike', hrAvg: 150 }), lbCtx()).entry;
+  const easy = g.stravaRows(svP({ activity: 'Bike', hrAvg: 120 }), lbCtx()).entry;
+  const none = g.stravaRows(svP({ activity: 'Bike', hrAvg: '' }), lbCtx()).entry;
+  assert.strictEqual(g.planEntryMultiplier_(hard, {}), 1);
+  assert.strictEqual(g.planEntryMultiplier_(easy, {}), 0.75);
+  assert.strictEqual(g.planEntryMultiplier_(none, {}), 0.75);
+});
+
+test('strava: an Other activity carries the Strava title as its note', () => {
+  const r = g.stravaRows(svP({ activity: 'Other', name: 'Pickup Soccer', sportType: 'Soccer' }), lbCtx());
+  assert.ok(/Pickup Soccer/.test(r.entry['Coach note']));
+  assert.strictEqual(r.entry['Main set'], 'Pickup Soccer');
+});
+
+test('strava: a hand-logged workout the same day is the same one when time and meters are within 10%', () => {
+  const manual = (over = {}) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A001', Date: dayOf('2026-10-29'), Activity: 'Run', Source: 'Site', 'Review status': '', 'Work s': 1740, 'Work m': 4900, ...over });
+  assert.strictEqual(g.stravaFindTwin_([manual()], 'A001', svP())['Entry ID'], 'E1');
+  assert.strictEqual(g.stravaFindTwin_([manual({ 'Work s': 1200 })], 'A001', svP()), null, 'time too far apart');
+  assert.strictEqual(g.stravaFindTwin_([manual({ 'Work m': 3000 })], 'A001', svP()), null, 'meters too far apart');
+  assert.strictEqual(g.stravaFindTwin_([manual({ Activity: 'Bike' })], 'A001', svP()), null);
+  assert.strictEqual(g.stravaFindTwin_([manual({ 'Athlete ID': 'A002' })], 'A001', svP()), null);
+  assert.strictEqual(g.stravaFindTwin_([manual({ Source: 'Logbook' })], 'A001', svP()), null);
+  assert.strictEqual(g.stravaFindTwin_([manual({ 'Review status': 'Rejected' })], 'A001', svP()), null);
+  assert.strictEqual(g.stravaFindTwin_([manual({ 'Work m': '' })], 'A001', svP())['Entry ID'], 'E1', 'missing meters are not held against it');
+});
+
+test('strava: a screenshot logged after Strava finds the Strava entry', () => {
+  const sv = { 'Entry ID': 'E2', 'Athlete ID': 'A001', Date: dayOf('2026-10-29'), Activity: 'Run', Source: 'Strava', 'Review status': '', 'Work s': 1800, 'Work m': 5000 };
+  const mine = { date: '2026-10-29', activity: 'Run', workS: 1790, workM: 4980 };
+  assert.strictEqual(g.stravaTwinOfManual_([sv], 'A001', mine)['Entry ID'], 'E2');
+  assert.strictEqual(g.stravaTwinOfManual_([sv], 'A001', { ...mine, workS: 900 }), null);
+  assert.strictEqual(g.stravaTwinOfManual_([{ ...sv, Source: 'Site' }], 'A001', mine), null);
+});
+
+test('strava: the feed carries the pilot flag from the Roster Strava column', () => {
+  const roster = [{ 'Athlete ID': 'A001', Name: 'Jane Smith', Squad: 'Varsity', Active: 'Yes', Strava: 'Yes' }, { 'Athlete ID': 'A002', Name: 'Pat Doe', Squad: 'Varsity', Active: 'Yes' }];
+  assert.strictEqual(g.isActive_(roster[0].Strava), true);
+  assert.strictEqual(g.isActive_(roster[1].Strava), false);
+});
+
 console.log(`${passed} tests passed`);
