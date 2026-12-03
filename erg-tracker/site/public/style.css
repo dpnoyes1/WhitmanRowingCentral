@@ -1034,3 +1034,22 @@ th.wtd[data-tip] { text-decoration: underline dotted; text-underline-offset: 3px
 .nl-list { list-style: none; margin: 0; padding: 0; }
 .nl-list li { padding: 6px 0; border-top: 1px solid var(--border); }
 .nl-list li:first-child { border-top: 0; }
+
+/* Erg-screen box: a PM5 "View Detail" drawn from the intervals (David, 2026-12-03). The screen stays light in both themes, like the monitor. */
+.pm5 { background: #23272b; border-radius: 12px; padding: 12px; max-width: 520px; margin: 0 auto; }
+.pm5-brand { display: flex; justify-content: space-between; color: #b9c2ca; font-size: 11px; letter-spacing: .08em; padding: 0 4px 8px; }
+.pm5-lcd { width: 100%; border-collapse: collapse; background: #d9dfd6; color: #1d2420; border: 2px solid #11151a; border-radius: 4px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: clamp(11.5px, 3.3vw, 15px); font-variant-numeric: tabular-nums; table-layout: fixed; }
+.pm5-vd th { text-align: left !important; font-weight: 600 !important; font-size: .85em; padding-top: 8px !important; padding-bottom: 4px !important; border-bottom: 2px solid #1d2420; }
+.pm5-lcd th, .pm5-lcd td { padding: 2px 6px; text-align: right; font-weight: 400; border: 0; background: transparent; color: inherit; }
+.pm5-lcd th:first-child, .pm5-lcd td:first-child { text-align: left; padding-left: 12px; }
+.pm5-lcd th:last-child, .pm5-lcd td:last-child { padding-right: 12px; }
+.pm5-head th { padding-top: 6px; padding-bottom: 6px; vertical-align: top; line-height: 1.35; }
+.pm5-head th:first-child { text-align: left; } .pm5-head th:last-child { text-align: right; }
+.pm5-head span { font-size: .85em; }
+.pm5-cols th { font-size: .85em; border-bottom: 2px solid #1d2420; padding-bottom: 3px; }
+.pm5-sum td { border-bottom: 2px solid #1d2420; padding-bottom: 5px; }
+.pm5-lcd tbody tr:last-child td { padding-bottom: 12px; }
+.pm5-rest td { text-align: left !important; opacity: .85; }
+.screen-row td { padding-top: 0; border-top: 0; }
+.screen-toggle { background: none; border: 0; padding: 6px 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.screen-box { padding: 4px 0 10px; }

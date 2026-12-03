@@ -104,7 +104,9 @@ function sessionRow(e, settings) {
     makeupFor: e.makeupFor || '', minutes: round(rawMinutes(e)), weighted: round(weightedMinutes(e, settings)),
     meters: meterTotal(e) ? round(meterTotal(e)) : null, rpe: e.rpe, test: !!e.benchmarkId,
     // Drag factor shows only on workouts imported from Logbook (David, 2026-11-12).
-    drag: e.source === 'Logbook' && e.dragFactor ? e.dragFactor : null
+    drag: e.source === 'Logbook' && e.dragFactor ? e.dragFactor : null,
+    // An erg screen can be drawn when interval rows were saved (David, 2026-12-03).
+    screen: /rowerg/i.test(e.activity || 'RowErg') && e.intervals > 0
   };
 }
 

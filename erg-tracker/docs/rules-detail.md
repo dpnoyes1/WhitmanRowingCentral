@@ -53,6 +53,7 @@ Roster, Entries, Intervals, Benchmarks, Weights, Practices, Settings, Change log
 - Practice schedule: Early 3:30-5:30 (Mon, Wed, even-date Fri), Late 5:00-7:00 (Tue, Thu, odd-date Fri); Practices tab generated from Settings.
 - UI: side nav (hamburger under 720px), dark default, blue accent, home-screen name "Whitman Rowing", Back stack (`backstack.mjs`). **No sideways scrolling on any athlete page**; coach-only wide tables are listed in `site/tests/browser/known-scroll.json`; any new sideways scroll needs David's go. New public files go in `sw.js` SHELL and bump `CACHE`.
 - Alerts and backups (`Ops.gs`): hourly site health check to Slack/email, Sunday Sheet backup to Drive (keep 12), New school year menu never deletes data. After a push that adds scopes run **Turn on alerts and backups**.
+- Erg screen box (David, 2026-12-03): Concept2's Logbook API has no screen image (the Strava picture is drawn from data and not exposed), so the site draws a PM5 "View Detail" screen live from a RowErg workout's saved intervals (`public/pm5screen.mjs`): summary row, one row per piece, `rNNN` rest meters, taller box for any piece count. Shown on the workout page ("Logbook Screen") and as a tap-to-open row under each RowErg workout on the athlete page. Single-piece workouts show only the summary row (no split rows stored). BikeErg not drawn. Feed `logged` carries `restM`, per-interval `restS` and `rate`.
 
 ## Out of scope by decision
 
