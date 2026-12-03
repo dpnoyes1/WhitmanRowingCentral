@@ -124,8 +124,7 @@ function siteSavedAtText_(v) {
  * requestId stops a double tap from saving twice.
  */
 function processSiteLog_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processSiteLog_', 30000);
   try {
     var roster = readObjects_(TABS.ROSTER), id = String(body.athleteId || '').trim();
     var a = roster.filter(function (r) { return String(r['Athlete ID']).trim() === id && isActive_(r.Active) && String(r.Name || '').trim(); })[0];

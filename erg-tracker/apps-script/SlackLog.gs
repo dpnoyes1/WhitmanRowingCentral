@@ -219,8 +219,8 @@ function slackFyiTarget_(role, athleteRow, coachSlackId) {
  * { status: 'busy' } and the Netlify function tries again (same save id, so nothing is saved twice).
  */
 function slackSave_(body, rid, dedupe, typedName, makeAnswers, hooks) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(SLACK_SAVE_LOCK_MS)) return { status: 'busy' };
+  var lock = lockTry_('slackSave_', SLACK_SAVE_LOCK_MS);
+  if (!lock) return { status: 'busy' };
   var done;
   try {
     done = slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks);
@@ -241,8 +241,8 @@ var SLACK_SAVE_LOCK_MS = 30000;
 /** The part of slackSave_ that needs the lock. Returns { out } to answer as is, or { out, saved: { result, squads } } when a row was written. */
 function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
   try {
-    var roster = readObjects_(TABS.ROSTER);
-    var access = slackLogAccess_(roster, slackCoachIds_(getSettings()), body.slackUserId, typedName, body.forTeammate === true);
+    var roster = readObjects_(TABS.ROSTER), settings = getSettings();   // one read of each while the lock is held (a practice logs all at once)
+    var access = slackLogAccess_(roster, slackCoachIds_(settings), body.slackUserId, typedName, body.forTeammate === true);
     if (access.status !== 'ok') return { out: { status: access.status } };
     var athlete = access.athlete;
     if (dedupe && alreadyProcessed_(rid)) return { out: { status: 'duplicate' } };
@@ -251,7 +251,7 @@ function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
       if (asked) return { out: asked };
     }
     var result = parseSubmission(makeAnswers(String(athlete.Name).trim(), access.role === 'coach' ? 'Coach ' + (body.slackName || 'via Slack') : (access.by || String(athlete.Name).trim())), {
-      submittedAt: new Date(), responseId: rid, athleteIds: athleteIdByName_(), newId: newId_, parseDate: parseFormDate_
+      submittedAt: new Date(), responseId: rid, athleteIds: athleteIdByName_(roster), newId: newId_, parseDate: parseFormDate_
     });
     result.entry.Source = 'Slack';
     if (result.benchmark) result.benchmark.Source = 'Slack';
@@ -266,11 +266,11 @@ function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
     }
     SpreadsheetApp.flush();
     var squads = {};
-    roster.forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
+    roster.forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });   // the Roster read above; it cannot change while the lock is held
     var e = result.entry;
     return {
       out: { status: 'ok', entryId: e['Entry ID'], athlete: String(athlete.Name).trim(), sessionType: e['Session type'], entryStatus: e.Status,
-        activity: e.Activity || '', pieces: result.intervals.length, flagged: false, athleteWarnings: athleteIncompleteMsgsOn_(getSettings()), test: result.benchmark ? result.benchmark.Test : '',
+        activity: e.Activity || '', pieces: result.intervals.length, flagged: false, athleteWarnings: athleteIncompleteMsgsOn_(settings), test: result.benchmark ? result.benchmark.Test : '',
         notifySlackId: slackFyiTarget_(access.by ? 'teammate' : access.role, athlete, body.slackUserId), by: e['Entered by'] },
       saved: { result: result, squads: squads }
     };

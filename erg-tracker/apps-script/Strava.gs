@@ -120,8 +120,7 @@ function stravaTwinOfManual_(entries, athleteId, mine) {
 function processStravaActivity_(body) {
   var p = body.activity || {};
   if (!p.id) return { status: 'error', error: 'missing activity id' };
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processStravaActivity_', 30000);
   try {
     var rid = 'strava:' + p.id;
     var existing = findEntryRow_(rid);

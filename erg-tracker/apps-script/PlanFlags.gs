@@ -660,8 +660,8 @@ function planClosedMessage_(rec, line) {
 
 /** Every-15-minutes trigger: marks and posts every newly flagged item. */
 function sweepPlanFlags() {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) return [];
+  var lock = lockTry_('sweepPlanFlags', 5000);
+  if (!lock) return [];
   try {
     var squads = {};
     readObjects_(TABS.ROSTER).forEach(function (r) { squads[r['Athlete ID']] = r.Squad; });
@@ -836,8 +836,8 @@ function athleteIncompleteMsgsOn_(settings) {
  * gives up after 10 s. The 15-minute sweep then finds the entry, so nothing is lost. Never throws.
  */
 function planFlagsAfterSaveLocked_(entry, squads) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return false;
+  var lock = lockTry_('planFlagsAfterSaveLocked_', 10000);
+  if (!lock) return false;
   try {
     return planFlagsAfterSave_(entry, squads);
   } finally {
@@ -959,9 +959,9 @@ function entryRowById_(entryId) {
  * can't both win.
  */
 function applyPlanFlagAction_(body) {
-  var lock = LockService.getScriptLock();
   // Many buttons pressed at once queue on the lock. A timeout used to escape as Google's HTML error page; answer 'busy' so the site retries.
-  if (!lock.tryLock(30000)) return { status: 'busy' };
+  var lock = lockTry_('applyPlanFlagAction_', 30000);
+  if (!lock) return { status: 'busy' };
   try {
     var ids = String(body.entryId || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x; });
     if (!ids.length) return { status: 'missing' };
