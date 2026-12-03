@@ -624,7 +624,7 @@ async function showAthlete(id) {
       ${v.own ? '<button class="linkish small" id="not-you">Not you? Sign out</button>' : ''}</div>
     ${v.own || v.coach ? gmsCard(v.gms, v.coach, v.gmsSummary, v.bests, v.starKey) : starsLine(v.gms)}
     ${v.own || v.coach ? todayCard(v.todayPlan, v.own ? null : id) : ''}
-    ${v.own || v.coach ? '<div id="logbook-card"></div>' : ''}
+    ${v.own || v.coach ? '<div id="logbook-card"></div><div id="strava-card"></div>' : ''}
     <div class="card"><h2>OYO This Week: ${fmtMin(w.oyoMin)} <span class="pill ${w.oyoStatus === 'short' ? '' : 'good'}">${oyoText}${toElite}</span>${a.breakWeek ? ' <span class="pill">Break week</span>' : ''}</h2>
       <div class="meter" role="img" aria-label="OYO ${Math.round(w.oyoMin)} of ${a.oyoRequired} required, ${a.oyoElite} elite">
         <div class="fill" style="width:${Math.min(100, (100 * w.oyoMin) / oyoMax)}%"></div>
@@ -656,7 +656,7 @@ async function showAthlete(id) {
     ${v.own || v.coach ? workoutsCard(v.workouts, v.yearStart) : `<div class="card"><h2>Recent Sessions</h2>${sessionsTable(v.sessions)}</div>`}${footer(v.meta)}`;
   const notYou = document.getElementById('not-you');
   if (notYou) notYou.onclick = signOut;
-  if (v.own || v.coach) loadLogbookCard(id, !!v.own);
+  if (v.own || v.coach) { loadLogbookCard(id, !!v.own); loadStravaCard(id, !!v.own); }
   app.querySelectorAll('tr.session-row').forEach((tr) => { tr.onclick = () => { tr.nextElementSibling.hidden = !tr.nextElementSibling.hidden; }; });
   app.querySelectorAll('button.more-toggle').forEach((b) => {
     b.onclick = () => { const d = b.nextElementSibling; d.hidden = !d.hidden; b.textContent = d.hidden ? 'Show more' : 'Show less'; };
@@ -1063,6 +1063,53 @@ async function loadLogbookCard(id, own) {
       await fetch('/api/concept2/disconnect' + (own ? '' : '?athlete=' + encodeURIComponent(id)), { method: 'POST', credentials: 'same-origin' });
       history.replaceState(history.state, '', location.pathname + location.hash);
       loadLogbookCard(id, own);
+    };
+  }
+}
+
+/** Strava connection (pilot, David 2026-12-03). Shown only to athletes a coach marked Yes in the Roster Strava column; coaches see the state. */
+const STRAVA_NOTES = {
+  connected: 'Connected. Your runs and other workouts from the last few days will show up on their own.',
+  denied: 'Not connected: you chose Cancel on the Strava page.',
+  scope: 'Not connected: Strava needs permission to read your activities. Connect again and leave "View data about your activities" ticked.',
+  taken: 'That Strava account is already connected to another athlete. Sign in to your own Strava account and try again.',
+  notpilot: 'Strava is not turned on for you yet. Ask a coach.',
+  full: 'The Strava pilot is full right now. Ask a coach.',
+  error: 'Something went wrong connecting. Try again, and tell a coach if it keeps happening.'
+};
+async function loadStravaCard(id, own) {
+  const box = document.getElementById('strava-card');
+  if (!box) return;
+  const flash = own ? new URLSearchParams(location.search).get('strava') : null;
+  let connected = false, username = '', pilot = false;
+  try {
+    const st = await api('/api/strava/status');
+    if (own) { pilot = !!st.pilot; connected = !!st.connected; username = st.username || ''; }
+    else {
+      pilot = st.pilot.includes(id);
+      const row = st.connected.find((c) => c.id === id);
+      connected = !!row; username = row ? row.username : '';
+    }
+  } catch (e) {
+    return;   // not set up yet, or signed out: show nothing
+  }
+  if (!pilot && !connected) return;
+  const who = connected ? `Connected${username ? ' as <b>' + esc(username) + '</b>' : ''}.` : '';
+  box.innerHTML = `<div class="card"><h2>Strava</h2>
+    ${STRAVA_NOTES[flash] ? `<p>${esc(STRAVA_NOTES[flash])}</p>` : ''}
+    ${connected
+      ? `<p>${who} <button class="linkish small" id="strava-off">Disconnect</button></p>`
+      : own
+        ? '<p><a class="btn" href="/api/strava/connect">Connect Strava</a></p>'
+        : '<p class="muted small">In the pilot, not connected.</p>'}
+  </div>`;
+  const off = document.getElementById('strava-off');
+  if (off) {
+    off.onclick = async () => {
+      off.disabled = true;
+      await fetch('/api/strava/disconnect' + (own ? '' : '?athlete=' + encodeURIComponent(id)), { method: 'POST', credentials: 'same-origin' });
+      history.replaceState(history.state, '', location.pathname + location.hash);
+      loadStravaCard(id, own);
     };
   }
 }

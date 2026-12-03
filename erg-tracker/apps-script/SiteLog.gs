@@ -148,6 +148,13 @@ function processSiteLog_(body) {
     if (self) {
       var again = siteDuplicateEntry_(readObjects_(TABS.ENTRIES), id, result.entry);
       if (again) return { status: 'already', savedAt: siteSavedAtText_(again['Submitted at']), entryId: again['Entry ID'] };
+      // Strava already saved this workout (pilot): keep Strava's numbers, add her photo to that entry if it has none.
+      var sv = stravaTwinOfManual_(readObjects_(TABS.ENTRIES), id, { date: isDate_(result.entry.Date) ? dayKey_(result.entry.Date) : '', activity: result.entry.Activity, workS: result.entry['Work s'], workM: result.entry['Work m'] });
+      if (sv) {
+        var svFound = body.photo && !String(sv['Photo link'] || '').trim() ? findEntryBy_('Entry ID', sv['Entry ID']) : null;
+        if (svFound) { try { setPhotoLink_(svFound, savePhotoCopy_(body.photo, sv['Entry ID'])); } catch (err) { /* the entry itself is already saved */ } }
+        return { status: 'already', savedAt: siteSavedAtText_(sv['Submitted at']), entryId: sv['Entry ID'] };
+      }
     }
     if (result.benchmark) result.benchmark.Source = 'Site';
     // Optional proof photo (David, 2026-11-12): a failed photo never blocks the workout.

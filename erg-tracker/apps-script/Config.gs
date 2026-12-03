@@ -23,7 +23,9 @@ var TABS = {
 var HEADERS = {};
 HEADERS[TABS.ROSTER] = [
   'Athlete ID', 'Name', 'Slack member ID', 'Squad', 'Role', 'Active', 'Notes',
-  'Birthday', 'Grad year', 'Age group', 'School year'
+  'Birthday', 'Grad year', 'Age group', 'School year',
+  // Strava pilot (2026-12-03): Yes lets the athlete connect Strava (at most 10 at a time).
+  'Strava'
 ];
 HEADERS[TABS.ENTRIES] = [
   'Entry ID', 'Submitted at', 'Date', 'Athlete ID', 'Athlete', 'Entered by',
