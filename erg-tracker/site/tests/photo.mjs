@@ -275,12 +275,12 @@ export default function photoTests(test) {
     const bike = read({ split_label: '/1000m', title: '4000m', total: { time: '8:00.0', meters: 4000, avg_split: '2:00.0', avg_rate: 80 }, pieces: [] });
     assert.strictEqual(bike.machine, 'BikeErg');
     assert.strictEqual(C.runChecks(bike, { today: TODAY }).status, 'clean');
-    // the same numbers read as a rower at a rower's rate do not add up
-    const row = { ...bike, machine: 'RowErg', avgRate: 24 };
+    // the same numbers on a screen that prints s/m (a rower) do not add up
+    const row = { ...bike, machine: 'RowErg', avgRate: 24, rateUnit: 's/m' };
     assert.strictEqual(C.runChecks(row, { today: TODAY }).status, 'hold');
   });
 
-  test('photo: a BikeErg screen misread as /500m saves as BikeErg when only /1000m adds up and the rpm is a bike\'s', () => {
+  test('photo: a BikeErg screen misread as /500m saves as BikeErg when the time is exactly double', () => {
     // made-up numbers: a 15:00 BikeErg piece at 2:13.4/1000m, 68 rpm, label read as /500m
     const misread = read({ split_label: '/500m', title: '15:00', total: { time: '15:00.5', meters: 6750, avg_split: '2:13.4', avg_rate: 68 }, pieces: [] });
     assert.strictEqual(misread.machine, 'RowErg');
@@ -289,8 +289,10 @@ export default function photoTests(test) {
     assert.strictEqual(res.status, 'clean', JSON.stringify(res.issues));
     const n = res.issues.find((i) => i.code === 'machine_by_pace');
     assert.ok(n && n.level === 'note' && n.coaches && n.athlete === '' && /saved as BikeErg/.test(n.coach), n && n.coach);
-    // a rower's rate keeps the hold
-    assert.strictEqual(C.runChecks({ ...misread, avgRate: 22 }, { today: TODAY }).status, 'hold');
+    // exactly double is the clue on its own (David, 2026-12-03): a low cadence number does not stop it
+    const low = C.runChecks({ ...misread, avgRate: 22 }, { today: TODAY });
+    assert.strictEqual(low.read.machine, 'BikeErg');
+    assert.ok(/exactly twice/.test(low.issues.find((i) => i.code === 'machine_by_pace').coach));
     // a time that fits neither unit keeps the hold
     assert.strictEqual(C.runChecks({ ...misread, totalTimeS: 700 }, { today: TODAY }).status, 'hold');
   });
