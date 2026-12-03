@@ -275,9 +275,24 @@ export default function photoTests(test) {
     const bike = read({ split_label: '/1000m', title: '4000m', total: { time: '8:00.0', meters: 4000, avg_split: '2:00.0', avg_rate: 80 }, pieces: [] });
     assert.strictEqual(bike.machine, 'BikeErg');
     assert.strictEqual(C.runChecks(bike, { today: TODAY }).status, 'clean');
-    // the same numbers read as a rower would not add up
-    const row = { ...bike, machine: 'RowErg' };
+    // the same numbers read as a rower at a rower's rate do not add up
+    const row = { ...bike, machine: 'RowErg', avgRate: 24 };
     assert.strictEqual(C.runChecks(row, { today: TODAY }).status, 'hold');
+  });
+
+  test('photo: a BikeErg screen misread as /500m saves as BikeErg when only /1000m adds up and the rpm is a bike\'s', () => {
+    // made-up numbers in the shape of the 2026-12-02 screen: 6750 m at 2:13.4/1000m in 15:00.5, 68 rpm, label read as /500m
+    const misread = read({ split_label: '/500m', title: '15:00', total: { time: '15:00.5', meters: 6750, avg_split: '2:13.4', avg_rate: 68 }, pieces: [] });
+    assert.strictEqual(misread.machine, 'RowErg');
+    const res = C.runChecks(misread, { today: TODAY });
+    assert.strictEqual(res.read.machine, 'BikeErg');
+    assert.strictEqual(res.status, 'clean', JSON.stringify(res.issues));
+    const n = res.issues.find((i) => i.code === 'machine_by_pace');
+    assert.ok(n && n.level === 'note' && n.coaches && n.athlete === '' && /saved as BikeErg/.test(n.coach), n && n.coach);
+    // a rower's rate keeps the hold
+    assert.strictEqual(C.runChecks({ ...misread, avgRate: 22 }, { today: TODAY }).status, 'hold');
+    // a time that fits neither unit keeps the hold
+    assert.strictEqual(C.runChecks({ ...misread, totalTimeS: 700 }, { today: TODAY }).status, 'hold');
   });
 
   test('photo: missing numbers are calculated and marked', () => {

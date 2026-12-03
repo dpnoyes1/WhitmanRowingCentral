@@ -142,13 +142,30 @@ const issue = (code, level, athlete, coach, coaches = true) => ({ code, level, c
 const resend = 'Please send a clearer photo, or ask your coach.';
 
 /**
+ * A BikeErg screen misread as a rower (its "/1000m" taken for "/500m", Nazgol 2026-12-02: 6753 m at 2:13.4 in 15:01.9).
+ * When the time fits only a /1000m split and the cadence is a bike's (45+ rpm; rowers rate 16-40), it is a BikeErg.
+ * A rower's rate keeps the /500m read, so a real misread still holds. Pure.
+ */
+export function bikeByPace(read) {
+  const fits = (d) => {
+    const gap = read.totalTimeS - (read.totalMeters / d) * read.avgSplitS;
+    return gap <= 0.1 * (read.totalMeters / d) + 0.3 && gap >= -0.3;
+  };
+  if (read.machine !== 'RowErg' || read.totalTimeS == null || !read.totalMeters || !read.avgSplitS || !(read.avgRate >= 45)) return { read, switched: false };
+  if (fits(500) || !fits(1000)) return { read, switched: false };
+  return { read: { ...read, machine: 'BikeErg' }, switched: true, from: read.machine };
+}
+
+/**
  * Run every check. ctx: { today: 'YYYY-MM-DD', priorTotals: [{ timeS, meters }] }.
  * Returns { read (with missing numbers filled), issues, status } where status is the
  * worst level: 'hold' | 'ask' | 'clean' (flag and note still save).
  */
 export function runChecks(input, ctx) {
-  let read = fillMissing(input);
+  const bike = bikeByPace(input);
+  let read = fillMissing(bike.read);
   const issues = [];
+  if (bike.switched) issues.push(issue('machine_by_pace', 'note', '', `Read as ${bike.from}, but the time only adds up at a /1000m split with a bike cadence (${input.avgRate} rpm): saved as BikeErg`, true));
   const sub = dropSubtotal(read);
   read = sub.read;
   if (sub.dropped) issues.push(issue('subtotal_dropped', 'note', '', `The summary row (${sub.dropped.meters != null ? sub.dropped.meters + ' m, ' : ''}${formatClock(sub.dropped.timeS)}) was not counted as a piece`, true));
