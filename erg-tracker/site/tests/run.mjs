@@ -2897,6 +2897,25 @@ test('logbook poll: more athletes than one run can check are covered by rotating
   assert.strictEqual(await small.store.get('poll/cursor'), null);
 });
 
+test('logbook poll (Dec 2): the scheduled run hands off to the background function, which needs the feed key', async () => {
+  const { startPoll } = await import('../functions/concept2-poll.mjs');
+  const { handlePollBackground } = await import('../functions/concept2-poll-background.mjs');
+  const calls = [];
+  const fake = async (url, init) => { calls.push([url, JSON.parse(init.body)]); return { status: 202, ok: true }; };
+  const env = (k) => ({ FEED_KEY: 'k-test' })[k];
+  assert.strictEqual(await startPoll(env, fake, 'https://example.netlify.app'), true);
+  assert.deepStrictEqual(calls[0], ['https://example.netlify.app/.netlify/functions/concept2-poll-background', { key: 'k-test' }]);
+  assert.strictEqual(await startPoll(env, fake, ''), false, 'no site URL: the short run happens instead');
+  assert.strictEqual(await startPoll(env, async () => { throw new Error('down'); }, 'https://example.netlify.app'), false, 'a failed hand-off falls back');
+  const w = syncWorld();
+  await connectA901(w);
+  const req = (body) => new Request('https://x/.netlify/functions/concept2-poll-background', { method: 'POST', body: JSON.stringify(body) });
+  assert.deepStrictEqual(await handlePollBackground(req({ key: 'wrong' }), w.env, { store: w.store, fetch: w.fetchImpl }), { ok: false, error: 'unauthorized' });
+  const key = w.env('FEED_KEY');
+  const out = await handlePollBackground(req({ key }), w.env, { store: w.store, fetch: w.fetchImpl });
+  assert.deepStrictEqual([out.ok, out.athletes, out.checked, out.sent], [true, 1, 1, 1], JSON.stringify(out));
+});
+
 test('feed: visitors who arrive while the Sheet is being asked share that one call', async () => {
   clearFeedCache();
   const env = (k) => ({ FEED_KEY: 'fake-key', FEED_URL: 'https://script.example/exec' })[k];

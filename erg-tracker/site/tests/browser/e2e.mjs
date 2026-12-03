@@ -274,6 +274,29 @@ flow('log activity: an erg monitor photo fills nothing and points to ErgBot (Sar
   }
 });
 
+flow('log activity: a run starts as Practice on a day with a planned run (David, 2026-12-02)', async ({ browser, server }) => {
+  for (const [w, tag] of [[390, 'phone'], [1280, 'desktop']]) {
+    const page = await newPage(browser, w);
+    await page.route('**/api/week', (r) => r.fulfill({ json: { days: [{ day: new Date().toLocaleDateString('en-CA'), sessions: [{ pieces: [{ label: 'Run 15:00 Aerobic' }] }] }] } }));
+    await signInAthlete(page, server.url, server.athlete, '#/logrun');
+    const pressed = () => page.getAttribute('#lm-type button[aria-pressed=true]', 'data-type');
+    await page.waitForFunction(() => document.querySelector('#lm-type button[aria-pressed=true]')?.dataset.type === 'practice');
+    if (process.env.SHOTS) await page.locator('#logmine').screenshot({ path: `${process.env.SHOTS}/run-practice-${tag}.png` });
+    await page.selectOption('[data-f=activity]', 'Bike');
+    assert.equal(await pressed(), 'oyo', 'a bike ride is not the planned run');
+    await page.selectOption('[data-f=activity]', 'Run');
+    assert.equal(await pressed(), 'practice');
+    await page.selectOption('[data-f=date]', { index: 1 });
+    assert.equal(await pressed(), 'oyo', 'yesterday had no run planned here');
+    await page.selectOption('[data-f=date]', { index: 0 });
+    await page.click('#lm-type button[data-type=oyo]');
+    await page.selectOption('[data-f=activity]', 'Swim');
+    await page.selectOption('[data-f=activity]', 'Run');
+    assert.equal(await pressed(), 'oyo', 'her own pick stays');
+    await page.context().close();
+  }
+});
+
 flow('log activity: Other needs a description, distance is optional (David, 2026-11-25)', async ({ browser, server }) => {
   for (const [w, tag] of [[390, 'phone'], [1280, 'desktop']]) {
     const page = await newPage(browser, w);

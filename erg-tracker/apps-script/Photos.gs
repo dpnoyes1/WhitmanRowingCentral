@@ -71,7 +71,13 @@ function photoSameReading_(x, y) {
   var xs = x.splits || [], ys = y.splits || [];
   if (xs.length && ys.length) {
     if (xs.length !== ys.length) return false;
-    for (var k = 0; k < xs.length; k++) if (Math.abs(Number(xs[k]) - Number(ys[k])) > SAME_PIECE_S) return false;
+    // A BikeErg monitor shows pace per 1000 m while a Logbook split is worked out per 500 m (Dec 2: Leni's and Ellie's
+    // BikeErg photos never matched their Logbook results), so the same splits at twice or half the pace match too.
+    var sameAt = function (f) {
+      for (var k = 0; k < xs.length; k++) if (Math.abs(Number(xs[k]) * f - Number(ys[k])) > SAME_PIECE_S * Math.max(1, f)) return false;
+      return true;
+    };
+    if (!sameAt(1) && !sameAt(2) && !sameAt(0.5)) return false;
   }
   return true;
 }
@@ -143,10 +149,15 @@ function photoFindLogbookTwin_(mine, entries, intervalRows) {
   return hits.length ? hits[0] : null;
 }
 
-/** Pure: Slack photo entries (with a photo, not rejected) that are the same workout as `mine`. */
+/**
+ * Pure: Slack photo entries (not rejected) that are the same workout as `mine`. A photo entry whose photo copy failed
+ * (Dec 2: "Sheet busy, photo link not added") has no Photo link but is still a photo entry, known by its note, so it is
+ * matched too; before, Ellie's two photo entries stayed beside her Logbook results and counted twice.
+ */
 function photoFindSlackTwins_(mine, entries, intervalRows) {
   return entries.filter(function (e) {
-    return String(e.Source) === 'Slack' && String(e['Photo link'] || '').trim() && !/reject/i.test(String(e['Review status'])) &&
+    var photo = String(e['Photo link'] || '').trim() || /^Logged from an erg photo/.test(String(e['Coach note'] || ''));
+    return String(e.Source) === 'Slack' && photo && !/reject/i.test(String(e['Review status'])) &&
       photoSameWorkout_(mine, photoEntryShape_(e, intervalRows));
   });
 }
@@ -241,7 +252,7 @@ function photoTakeOverFromSlack_(row) {
   var twins = photoFindSlackTwins_(photoEntryShape_(row.entry, row.intervals), readObjects_(TABS.ENTRIES), readObjects_(TABS.INTERVALS));
   if (!twins.length) return;
   var twin = twins[0];
-  row.entry['Photo link'] = String(twin['Photo link']);
+  if (String(twin['Photo link'] || '').trim()) row.entry['Photo link'] = String(twin['Photo link']);
   var found = findEntryBy_('Entry ID', twin['Entry ID']);
   if (found) deleteEntry_(found);
   logChange_({ Who: 'logbook', Tab: TABS.ENTRIES, 'Row ID': String(twin['Entry ID']), Note: 'Logbook replaced the Slack photo entry; the photo moved to ' + row.entry['Entry ID'] });

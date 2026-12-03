@@ -1784,6 +1784,9 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
   assert.strictEqual(g.photoFindLogbookTwin_(mine, [row({ Source: 'Form' }), row({ 'Review status': 'Rejected' })]), null, 'only live Logbook entries');
   assert.strictEqual(g.photoFindLogbookTwin_(mine, [row({ 'Entry ID': 'E2' }), row({ 'Entry ID': 'E3' })])['Entry ID'], 'E2');
   assert.strictEqual(g.photoFindSlackTwins_(mine, [row({ Source: 'Slack' })]).length, 0, 'a Slack entry with no photo is left alone');
+  // Dec 2 (Ellie, fake values here): the photo copy failed while the Sheet was busy, so the photo entry had no link and
+  // stayed beside its Logbook result. A photo entry is known by its note too.
+  assert.strictEqual(g.photoFindSlackTwins_(mine, [row({ Source: 'Slack', 'Coach note': 'Logged from an erg photo. | Title not printed on screen' })]).length, 1, 'a photo entry whose photo copy failed still matches');
   assert.strictEqual(g.photoFindSlackTwins_(mine, [row({ Source: 'Slack', 'Photo link': 'https://drive.google.com/file/d/xyz/view' }), row({ Source: 'Form', 'Photo link': 'x' })]).length, 1);
   // a Logbook 20:00 piece and a photo of a different 20:00 piece within 1% both stay; a true copy (same splits) merges
   const lb = (over) => row({ 'Entry ID': 'L1', 'Work s': 1200, 'Work m': 4255, ...over });
@@ -1793,6 +1796,12 @@ test('photos: Drive link, same-workout match, Logbook wins, feed says only that 
   const withSplits = lb({ 'Splits JSON': JSON.stringify([{ timeS: 600, distanceM: 2127 }, { timeS: 600, distanceM: 2128 }]) });
   assert.ok(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255, splits: [141, 141] }, [withSplits], []), 'same splits merge');
   assert.strictEqual(g.photoFindLogbookTwin_({ ...ph, workS: 1200, workM: 4255, splits: [130, 152] }, [withSplits], []), null, 'different splits stay apart');
+  // Dec 2 (Leni, fake values here): a BikeErg monitor shows /1000m, Logbook splits work out /500m. Same splits at double pace match.
+  const bike = lb({ Activity: 'BikeErg', 'Work s': 900, 'Work m': 6000, 'Splits JSON': JSON.stringify([{ timeS: 450, distanceM: 2990 }, { timeS: 450, distanceM: 3010 }]) });
+  const bikePhoto = { ...ph, workS: 900, workM: 6000, splits: [150.5, 149.5] };   // 2:30.5 and 2:29.5 per 1000 m
+  assert.ok(g.photoFindLogbookTwin_(bikePhoto, [bike], []), 'a BikeErg photo /1000m matches its Logbook result');
+  assert.ok(g.photoSameReading_({ workS: 900, workM: 6000, pieces: [], splits: [75.25, 74.75] }, { workS: 900, workM: 6000, pieces: [], splits: [150.5, 149.5] }), 'either way round');
+  assert.strictEqual(g.photoFindLogbookTwin_({ ...bikePhoto, splits: [158, 142] }, [bike], []), null, 'different BikeErg splits stay apart');
   // the feed carries a yes/no, never the link
   const inputs = dummyFeedInputs();
   inputs.entries.slice(0, 2).forEach((e, i) => { e['Photo link'] = i ? '' : 'https://drive.google.com/file/d/SECRETFILEID123456/view'; });

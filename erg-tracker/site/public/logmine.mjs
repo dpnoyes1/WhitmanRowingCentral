@@ -41,11 +41,29 @@ export const fmtMin = (m) => {
   return h ? `${h}h ${String(r).padStart(2, '0')}m` : `${r}m`;
 };
 
+/**
+ * True when that day's published plan (/api/week, her squad only) has a run piece. A run logged for that day then starts
+ * as Practice, not OYO (David, 2026-12-02: three practice runs were saved as OYO because OYO was the default).
+ */
+export function runPlannedOn(week, day) {
+  return !!week && Array.isArray(week.days) && week.days.some((d) => d.day === day &&
+    (d.sessions || []).some((s) => (s.pieces || []).some((p) => /^Run /.test(String(p.label || '')))));
+}
+
 export function openLogMine(ctx) {
   const { app, esc, fmtDay, signedOut } = ctx;
   const days = Array.from({ length: 15 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); return d.toLocaleDateString('en-CA'); });
   const rid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const S = { activity: 'Run', what: '', date: days[0], type: 'oyo', dist: '', unit: 'mi', time: '', hr: '', note: '', photo: '', photoName: '', msg: '', err: '', busy: false, rid: rid(), done: null };
+  // The type follows the plan until she taps one herself: Practice for a run on a day with a planned run, else OYO.
+  let week = null, typeTouched = false;
+  const autoType = () => { if (!typeTouched && S.type !== 'makeup') S.type = S.activity === 'Run' && runPlannedOn(week, S.date) ? 'practice' : 'oyo'; };
+  fetch('/api/week', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((w) => {
+    week = w;
+    const before = S.type;
+    autoType();
+    if (S.type !== before && !S.done && !S.busy && app.querySelector('#logmine')) draw();
+  }).catch(() => {});
   const meters = () => { const n = Number(String(S.dist).replace(',', '.')); return n > 0 ? Math.round(n * UNITS[S.unit][1]) : 0; };
   const field = (label, k, extra = '') => `<label class="f">${label}<input class="in" data-f="${k}" value="${esc(S[k])}" autocomplete="off" ${extra}></label>`;
   const drawDone = () => {
@@ -85,9 +103,9 @@ export function openLogMine(ctx) {
     const f = app.querySelector('#logmine');
     f.querySelectorAll('[data-f]').forEach((el) => {
       el.oninput = (ev) => { if (el.dataset.f === 'time') { if (ev.data === ':') S.colon = true; if (!el.value) S.colon = false; const v = S.colon ? el.value : autoClock(el.value.replace(/:/g, '')); if (v !== el.value) el.value = v; } S[el.dataset.f] = el.value; S.msg = S.err = S.ask = ''; S.confirmed = false; const p = app.querySelector('#lm-pace'); if (p && ['dist', 'time', 'unit'].includes(el.dataset.f)) p.textContent = paceText(parseDuration(S.time), meters()) || 'Pace appears with distance and time.'; };
-      if (el.tagName === 'SELECT') el.onchange = () => { S[el.dataset.f] = el.value; if (el.dataset.f === 'activity') draw(); };
+      if (el.tagName === 'SELECT') el.onchange = () => { S[el.dataset.f] = el.value; if (el.dataset.f === 'activity' || el.dataset.f === 'date') { autoType(); draw(); } };
     });
-    f.querySelectorAll('#lm-type button').forEach((b) => { b.onclick = () => { S.type = b.dataset.type; S.msg = S.err = ''; draw(); }; });
+    f.querySelectorAll('#lm-type button').forEach((b) => { b.onclick = () => { S.type = b.dataset.type; typeTouched = true; S.msg = S.err = ''; draw(); }; });
     const pick = f.querySelector('#lm-photo');
     if (pick) pick.onchange = async () => {
       const file = pick.files && pick.files[0];
@@ -103,7 +121,7 @@ export function openLogMine(ctx) {
             Object.assign(S, { dist: out.dist || S.dist, unit: out.unit || S.unit, time: out.time || S.time, hr: out.hr || S.hr });
             // A bike, swim, stair or elliptical screenshot must not save as the default Run (Leni, 2026-12-02). Only the untouched default changes.
             const switched = out.suggest && S.activity === 'Run' && ACTIVITIES.includes(out.suggest);
-            if (switched) S.activity = out.suggest;
+            if (switched) { S.activity = out.suggest; autoType(); }
             S.msg = (switched ? `Looks like ${out.suggest === 'Bike' ? 'a bike ride' : out.suggest === 'Swim' ? 'a swim' : 'a ' + out.suggest.toLowerCase() + ' workout'}, so Activity is now ${out.suggest}. Change it if that is wrong. ` : '') + (out.hrEstimated ? 'Read from your photo. The heart rate is an estimate from your Whoop zones: replace it with the average from Whoop if you can, then save.' : 'Read from your photo. Check the numbers, then save.');
           }
           // An erg screen is not a run or ride (Saroja, 2026-12-02): the photo is dropped and nothing is filled in.
