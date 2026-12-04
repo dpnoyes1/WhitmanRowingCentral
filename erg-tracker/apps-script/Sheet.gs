@@ -181,7 +181,7 @@ var READ_CACHE_MAX_CHARS = 90000;   // the script cache keeps 100 KB per value
 function rowsToJson_(rows) {
   return JSON.stringify(rows, function (k, v) {
     var raw = this[k];
-    return raw instanceof Date ? { __d: raw.getTime() } : v;
+    return Object.prototype.toString.call(raw) === '[object Date]' ? { __d: raw.getTime() } : v;
   });
 }
 
