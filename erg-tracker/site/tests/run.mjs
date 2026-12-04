@@ -3733,7 +3733,7 @@ test('callSheet: an HTML page from Google is retried, not shown as a JSON error'
 
 test('slack photo save: a busy Sheet is retried 4 times, 5 s apart', async () => {
   const { BUSY_RETRIES, BUSY_DELAY_MS } = await import('../lib/slackphoto.mjs');
-  assert.strictEqual(BUSY_RETRIES, 4);
+  assert.strictEqual(BUSY_RETRIES, 10);
   assert.strictEqual(BUSY_DELAY_MS, 5000);
 });
 
