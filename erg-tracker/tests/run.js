@@ -6,7 +6,7 @@ const assert = require('assert');
 
 const dir = path.join(__dirname, '..', 'apps-script');
 const ctx = vm.createContext({ console });
-['Config.gs', 'Time.gs', 'Gms.gs', 'Sheet.gs', 'Form.gs', 'Submit.gs', 'Setup.gs', 'Plan.gs', 'PlanSheet.gs', 'Profile.gs', 'Dummy.gs', 'TeamGms.gs', 'Regatta.gs', 'Feed.gs', 'Ops.gs', 'Logbook.gs', 'Strava.gs', 'PlanFlags.gs', 'SlackLog.gs', 'Photos.gs', 'SlackPhoto.gs', 'SettingsPage.gs', 'Weights.gs', 'SiteLog.gs', 'WorkoutBuilder.gs', 'AttendanceMark.gs'].forEach(f =>
+['Config.gs', 'Time.gs', 'Gms.gs', 'Sheet.gs', 'Form.gs', 'Submit.gs', 'Setup.gs', 'Plan.gs', 'PlanSheet.gs', 'Profile.gs', 'Dummy.gs', 'TeamGms.gs', 'Regatta.gs', 'Feed.gs', 'Ops.gs', 'Logbook.gs', 'CrossSource.gs', 'Strava.gs', 'PlanFlags.gs', 'SlackLog.gs', 'Photos.gs', 'SlackPhoto.gs', 'SettingsPage.gs', 'Weights.gs', 'SiteLog.gs', 'WorkoutBuilder.gs', 'AttendanceMark.gs'].forEach(f =>
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const g = ctx;
 
@@ -2595,6 +2595,97 @@ test('strava: the feed carries the pilot flag from the Roster Strava column', ()
   const roster = [{ 'Athlete ID': 'A001', Name: 'Jane Smith', Squad: 'Varsity', Active: 'Yes', Strava: 'Yes' }, { 'Athlete ID': 'A002', Name: 'Pat Doe', Squad: 'Varsity', Active: 'Yes' }];
   assert.strictEqual(g.isActive_(roster[0].Strava), true);
   assert.strictEqual(g.isActive_(roster[1].Strava), false);
+});
+
+// ---- Cross-source de-dupe (2026-12-03): one workout, one entry, most direct source wins ----
+const xe = (over = {}) => ({ 'Entry ID': 'E1', 'Athlete ID': 'A901', Date: dayOf('2026-10-29'), Activity: 'Run', Source: 'Strava', 'Review status': '', 'Work s': 1800, 'Rest s': 0, 'Work m': 5000, 'Response ID': 'strava:1', ...over });
+const xc = (over = {}) => ({ date: '2026-10-29', activity: 'Run', workS: 1800, workM: 5000, responseId: 'garmin:7', source: 'Garmin', ...over });
+
+test('cross-source: ranking runs Logbook, Garmin/Coros, Strava, then screenshot or hand-logged', () => {
+  const r = (s) => g.crossRank_(s);
+  assert.ok(r('Logbook') < r('Garmin') && r('Garmin') === r('Coros') && r('Coros') < r('Strava') && r('Strava') < r('Slack') && r('Slack') === r('Site'));
+  assert.ok(r('Mystery') > r('Site'), 'an unknown source ranks last');
+});
+
+test('cross-source: the same run from Garmin and Strava is one workout; the more direct one wins', () => {
+  const strava = xe();
+  assert.strictEqual(g.crossFindTwin_([strava], 'A901', xc())['Entry ID'], 'E1');
+  assert.strictEqual(g.crossDecide_('Strava', 'Garmin'), 'replace', 'Garmin arriving after Strava replaces it');
+  assert.strictEqual(g.crossDecide_('Garmin', 'Strava'), 'drop', 'Strava arriving after Garmin is not saved');
+  assert.strictEqual(g.crossDecide_('Garmin', 'Coros'), 'drop', 'equal ranks keep the first');
+  assert.strictEqual(g.crossDecide_('Slack', 'Strava'), 'replace', 'a screenshot is replaced by Strava');
+  assert.strictEqual(g.crossDecide_('Strava', 'Site'), 'drop', 'a screenshot after Strava is not a second entry');
+});
+
+test('cross-source: time and meters within 10%, same athlete and day, not rejected', () => {
+  const find = (e, c) => g.crossFindTwin_([e], 'A901', c);
+  assert.strictEqual(find(xe({ 'Work s': 1700 }), xc())['Entry ID'], 'E1');
+  assert.strictEqual(find(xe({ 'Work s': 1200 }), xc()), null, 'time too far apart');
+  assert.strictEqual(find(xe({ 'Work m': 3000 }), xc()), null, 'meters too far apart');
+  assert.strictEqual(find(xe({ 'Work m': '' }), xc())['Entry ID'], 'E1', 'missing meters are not held against it');
+  assert.strictEqual(find(xe({ Activity: 'Bike' }), xc()), null);
+  assert.strictEqual(find(xe({ 'Athlete ID': 'A902' }), xc()), null);
+  assert.strictEqual(find(xe({ Date: dayOf('2026-10-30') }), xc()), null);
+  assert.strictEqual(find(xe({ 'Review status': 'Rejected' }), xc()), null);
+  assert.strictEqual(find(xe(), xc({ responseId: 'strava:1' })), null, 'an entry is never its own twin');
+});
+
+test('cross-source: two workouts from the same source the same day are not twins', () => {
+  assert.strictEqual(g.crossFindTwin_([xe({ 'Response ID': 'strava:1' })], 'A901', xc({ source: 'Strava', responseId: 'strava:2' })), null);
+});
+
+test('cross-source: the most direct of several matches is returned', () => {
+  const list = [xe({ 'Entry ID': 'E1', Source: 'Slack' }), xe({ 'Entry ID': 'E2', Source: 'Garmin', 'Response ID': 'garmin:9' }), xe({ 'Entry ID': 'E3', Source: 'Strava' })];
+  assert.strictEqual(g.crossFindTwin_(list, 'A901', xc({ source: 'Coros', responseId: 'coros:1' }))['Entry ID'], 'E2');
+});
+
+test('cross-source: a Logbook BikeErg session also arriving via Strava as a Bike ride is one workout; the erg wins', () => {
+  const erg = xe({ Activity: 'BikeErg', Source: 'Logbook', 'Response ID': 'logbook:5', 'Work m': 7000 });   // erg meters are not compared
+  assert.strictEqual(g.crossFindTwin_([erg], 'A901', xc({ activity: 'Bike', source: 'Strava', responseId: 'strava:3', workM: 12000 }))['Entry ID'], 'E1');
+  assert.strictEqual(g.crossDecide_('Logbook', 'Strava', 'BikeErg', 'Bike'), 'drop');
+  assert.strictEqual(g.crossDecide_('Slack', 'Strava', 'BikeErg', 'Bike'), 'drop', 'a BikeErg photo stays BikeErg even though Strava outranks a screenshot');
+  assert.strictEqual(g.crossDecide_('Strava', 'Slack', 'Bike', 'BikeErg'), 'replace', 'an erg photo after its ride copy replaces the copy');
+  assert.strictEqual(g.crossActivityMatch_('Erg (RowErg)', 'Other').match, true);
+  assert.strictEqual(g.crossActivityMatch_('Erg (RowErg)', 'Run').match, false);
+  assert.strictEqual(g.crossActivityMatch_('Run', 'Bike').match, false);
+});
+
+test('cross-source: a Logbook result arriving after the Strava copy removes the copy, never a hand-logged entry', () => {
+  const lb = xe({ Activity: 'BikeErg', Source: 'Logbook', 'Response ID': 'logbook:5', 'Work s': 1800, 'Rest s': 0 });
+  const stravaRide = xe({ 'Entry ID': 'E2', Activity: 'Bike', Source: 'Strava', 'Response ID': 'strava:3', 'Work s': 1750 });
+  const garminRide = xe({ 'Entry ID': 'E3', Activity: 'Bike', Source: 'Garmin', 'Response ID': 'garmin:3', 'Work s': 1810 });
+  const photo = xe({ 'Entry ID': 'E4', Activity: 'BikeErg', Source: 'Slack', 'Response ID': 'slack-photo:1' });
+  const other = xe({ 'Entry ID': 'E5', Activity: 'Bike', Source: 'Strava', 'Response ID': 'strava:4', 'Work s': 600 });
+  const twins = Array.from(g.crossLogbookTwins_([stravaRide, garminRide, photo, other], 'A901', lb), (e) => e['Entry ID']);
+  assert.deepStrictEqual(twins, ['E2', 'E3']);
+  // A session with rest: the watch counts the whole session, so work plus rest time matches too.
+  const intervals = xe({ Activity: 'Erg (RowErg)', Source: 'Logbook', 'Response ID': 'logbook:6', 'Work s': 1200, 'Rest s': 300 });
+  const ride = xe({ 'Entry ID': 'E6', Activity: 'Other', Source: 'Strava', 'Response ID': 'strava:6', 'Work s': 1500 });
+  assert.deepStrictEqual(Array.from(g.crossLogbookTwins_([ride], 'A901', intervals), (e) => e['Entry ID']), ['E6']);
+});
+
+test('lockSlowNote_: quiet when the wait was short, names the last holder when slow or given up', () => {
+  assert.strictEqual(g.lockSlowNote_('slackSave_', 2000, true, null, 100000), '');
+  const slow = g.lockSlowNote_('slackSave_', 14000, true, { label: 'processLogbookResult_', at: 90000 }, 100000);
+  assert.ok(/waited 14 s/.test(slow) && /processLogbookResult_, 10 s before/.test(slow), slow);
+  const gaveUp = g.lockSlowNote_('slackSave_', 30000, false, null, 100000);
+  assert.ok(/gave up after 30 s/.test(gaveUp) && !/last to take/.test(gaveUp), gaveUp);
+});
+
+test('athleteIdByName_ uses a Roster passed in', () => {
+  const map = g.athleteIdByName_([{ Name: 'Ann One', 'Athlete ID': 'A1', Active: 'Yes' }, { Name: ' Bo Two ', 'Athlete ID': 'A2', Active: 'No' }]);
+  assert.strictEqual(map['Ann One'], 'A1');
+  assert.strictEqual(map['Bo Two'], 'A2');
+});
+
+
+test('rowsToJson_ keeps Dates through the short-lived copy', () => {
+  const rows = [{ Name: 'Ann One', Birthday: new Date(2013, 4, 22), Active: 'Yes', N: 3, Blank: '' }];
+  const back = g.rowsFromJson_(g.rowsToJson_(rows));
+  assert.ok(Object.prototype.toString.call(back[0].Birthday) === '[object Date]' && back[0].Birthday.getTime() === rows[0].Birthday.getTime());
+  assert.strictEqual(back[0].Name, 'Ann One');
+  assert.strictEqual(back[0].N, 3);
+  assert.strictEqual(back[0].Blank, '');
 });
 
 console.log(`${passed} tests passed`);

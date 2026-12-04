@@ -250,6 +250,7 @@ function installTriggers_(form) {
 function onEditLogged(e) {
   var sheet = e.range.getSheet();
   var name = sheet.getName();
+  dropReadCache_(name);
   if (e.range.getRow() === 1) return;
   if (LOGGED_TABS.indexOf(name) >= 0) {
     var single = e.range.getNumRows() === 1 && e.range.getNumColumns() === 1;

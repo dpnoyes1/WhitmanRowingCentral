@@ -240,8 +240,7 @@ function processSettingsGet_() {
 
 /** body.changes: { key: text }. All or nothing; each change goes in the Change log. */
 function processSettingsSave_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processSettingsSave_', 30000);
   try {
     var changes = body.changes && typeof body.changes === 'object' ? body.changes : {};
     var plan = settingsPlanSave_(getSettings(), changes);

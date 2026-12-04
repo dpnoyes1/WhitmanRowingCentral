@@ -30,8 +30,7 @@ function attendanceMarkPlan_(entries, athleteId, date, mark, day) {
  * { status: 'ok' | 'invalid' | 'duplicate' | 'error', message, changed, created }.
  */
 function processAttendanceMark_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processAttendanceMark_', 30000);
   try {
     var id = String(body.athleteId || '').trim(), date = String(body.date || '').trim();
     var mark = ATTENDANCE_MARKS[String(body.mark || '')];

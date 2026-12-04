@@ -15,8 +15,7 @@ function onFormSubmit(e) {
 }
 
 function processResponse_(response) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processResponse_', 30000);
   try {
     var responseId = response.getId();
     if (alreadyProcessed_(responseId)) return 'skipped';

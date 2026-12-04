@@ -7,6 +7,7 @@ import { loadPractice } from './practice.mjs';
 import { openPlan } from './plan.mjs';
 import { openLogMine, fmtMin } from './logmine.mjs';
 import { shrinkPhoto } from './photo.mjs';
+import { screenHtml } from './pm5screen.mjs';
 import { openLineups } from './lineups.mjs';
 import { KEY as BACK_KEY, navStep, snapshot, backTarget, clampScroll } from './backstack.mjs';
 
@@ -729,7 +730,8 @@ function workoutList(rows, yearStart) {
     ${shown.map((r) => `<tr><td class="nowrap"><a href="#/workout/${encodeURIComponent(r.id)}">${shortDay(r.date)}</a></td>
       <td><a href="#/workout/${encodeURIComponent(r.id)}">${esc(r.type)}</a>${r.status && r.status !== 'Full' ? ` <span class="pill">${esc(r.status)}</span>` : ''}${r.makeupFor ? ` <span class="muted small">for ${fmtDate(r.makeupFor)}</span>` : ''}
         <div class="muted small">${[r.activity, r.zone, r.drag && `drag ${r.drag}`].filter(Boolean).map((x) => esc(x)).join(' · ')}</div></td>
-      <td class="r">${fmtMin(r.minutes)}</td><td class="r">${fmtMin(r.weighted)}</td><td class="r">${r.meters ? fmtNum(r.meters) : ''}</td></tr>`).join('')}
+      <td class="r">${fmtMin(r.minutes)}</td><td class="r">${fmtMin(r.weighted)}</td><td class="r">${r.meters ? fmtNum(r.meters) : ''}</td></tr>
+      ${r.screen && r.date >= yearStart ? `<tr class="screen-row"><td colspan="5"><button type="button" class="screen-toggle" data-screen="${esc(r.id)}" aria-expanded="false">Show erg screen</button><div class="screen-box" hidden></div></td></tr>` : ''}`).join('')}
   </table></div>`;
 }
 
@@ -745,6 +747,7 @@ function wireWorkouts(rows, yearStart) {
   card.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
     if (!b) return;
+    if (b.dataset.screen) { toggleScreen(b); return; }
     if (b.dataset.year) workoutFilter.year = b.dataset.year;
     if (b.dataset.zone !== undefined) workoutFilter.zone = b.dataset.zone;
     card.querySelectorAll('[data-year]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.year === workoutFilter.year)));
@@ -752,6 +755,22 @@ function wireWorkouts(rows, yearStart) {
     document.getElementById('workout-list').innerHTML = workoutList(rows, yearStart);
     wireTips(card);
   });
+}
+
+/** "Show erg screen" under a workout row: loads the workout once, draws the screen, no sideways scroll. */
+async function toggleScreen(btn) {
+  const box = btn.nextElementSibling;
+  const open = btn.getAttribute('aria-expanded') !== 'true';
+  btn.setAttribute('aria-expanded', String(open));
+  btn.textContent = open ? 'Hide erg screen' : 'Show erg screen';
+  box.hidden = !open;
+  if (!open || box.dataset.done) return;
+  box.innerHTML = '<p class="muted small">Loading…</p>';
+  try {
+    const v = await api('/api/workout/' + encodeURIComponent(btn.dataset.screen));
+    box.innerHTML = (v.detail && screenHtml(v.detail, v.workout.date)) || '<p class="muted small">No screen to show for this workout.</p>';
+    box.dataset.done = '1';
+  } catch { box.innerHTML = '<p class="muted small">Could not load the screen. Try again.</p>'; }
 }
 
 /** One logged workout: totals, and when it is in this school year, each interval against its target. */
@@ -790,6 +809,7 @@ async function showWorkout(id) {
         ${w.drag ? tile('Drag Factor', w.drag, 'from Logbook') : ''}
       </div>
       ${body}</div>
+    ${d ? (() => { const h = screenHtml(d, w.date); return h ? `<div class="card"><h2>Logbook Screen</h2>${h}<p class="muted small">Drawn from the logged intervals, not a photo.</p></div>` : ''; })() : ''}
     ${w.photo ? `<div class="card"><h2>Erg Screen</h2>
       <a href="/api/photo/${encodeURIComponent(id)}" target="_blank" rel="noopener"><img class="erg-photo" loading="lazy" alt="Photo of the erg screen for this workout" src="/api/photo/${encodeURIComponent(id)}"></a>
       <p class="muted small">Tap photo to enlarge.</p></div>` : ''}${footer(v.meta)}`;

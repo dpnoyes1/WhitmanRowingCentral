@@ -120,8 +120,7 @@ function stravaTwinOfManual_(entries, athleteId, mine) {
 function processStravaActivity_(body) {
   var p = body.activity || {};
   if (!p.id) return { status: 'error', error: 'missing activity id' };
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processStravaActivity_', 30000);
   try {
     var rid = 'strava:' + p.id;
     var existing = findEntryRow_(rid);
@@ -155,7 +154,10 @@ function processStravaActivity_(body) {
       now: new Date(), newId: newId_, parseDate: parseFormDate_
     });
     if (rows.skip) return { status: 'skipped', reason: rows.skip };
-    var twin = stravaFindTwin_(allEntries, body.athleteId, p), merged = false;
+    var twin = crossFindTwin_(allEntries, body.athleteId, { date: p.localDate, activity: p.activity, workS: p.timeS, workM: p.distanceM, responseId: rid, source: 'Strava' }), merged = false;
+    if (twin && crossDecide_(twin.Source, 'Strava', twin.Activity, p.activity) === 'drop') {   // a more direct source (Logbook, Garmin, Coros) or Strava itself already has it
+      return { status: 'kept', reason: 'same workout already saved from ' + twin.Source, entryId: twin['Entry ID'] };
+    }
     if (twin) {   // she logged it by hand first: Strava's numbers replace hers, her photo, type, RPE and status stay
       var keep = ['Session type', 'Make-up for date', 'Status', 'RPE', 'Photo link', 'Zone'];
       keep.forEach(function (k) { if (twin[k] !== '' && twin[k] !== undefined) rows.entry[k] = twin[k]; });
