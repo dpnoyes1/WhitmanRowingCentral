@@ -16,6 +16,7 @@ function appendObject_(tabName, obj) {
 }
 
 function appendObjects_(tabName, objs) {
+  dropReadCache_(tabName);
   if (!objs.length) return;
   var headers = HEADERS[tabName];
   Object.keys(objs[0]).forEach(function (k) {
@@ -70,6 +71,7 @@ function getSettings() {
 }
 
 function setSetting_(key, value) {
+  dropReadCache_(TABS.SETTINGS);
   var sheet = tab_(TABS.SETTINGS);
   var keys = sheet.getRange(2, 1, Math.max(sheet.getLastRow() - 1, 1), 1).getValues();
   for (var i = 0; i < keys.length; i++) {
@@ -164,4 +166,62 @@ function lockWait_(label, ms) {
   var lock = lockTry_(label, ms);
   if (!lock) throw new Error('Could not obtain the Sheet lock for ' + label + ' after ' + ms + ' ms');
   return lock;
+}
+
+// ---- Short-lived copy of the small tabs (Roster, Settings) for the ErgBot save path ----
+// A wave of saves read the same Roster and Settings again and again while holding the lock. A 60 s copy in the script
+// cache gives them to every save in the wave. A hand edit (onEditLogged) or a code write drops the copy; an edit made
+// through the Sheets API can show up to 60 s late.
+
+var READ_CACHE_TABS = ['Roster', 'Settings'];
+var READ_CACHE_SECS = 60;
+var READ_CACHE_MAX_CHARS = 90000;   // the script cache keeps 100 KB per value
+
+/** Pure: rows -> JSON text that keeps Dates (a Date becomes {"__d": ms}). */
+function rowsToJson_(rows) {
+  return JSON.stringify(rows, function (k, v) {
+    var raw = this[k];
+    return raw instanceof Date ? { __d: raw.getTime() } : v;
+  });
+}
+
+/** Pure: the reverse of rowsToJson_. */
+function rowsFromJson_(text) {
+  return JSON.parse(text, function (k, v) {
+    return v && typeof v === 'object' && Object.keys(v).length === 1 && typeof v.__d === 'number' ? new Date(v.__d) : v;
+  });
+}
+
+function readCacheKey_(tabName) { return 'rows.' + tabName; }
+
+/** Drops the cached copy of a tab (no-op for other tabs). Never throws. */
+function dropReadCache_(tabName) {
+  if (READ_CACHE_TABS.indexOf(tabName) < 0) return;
+  try { CacheService.getScriptCache().remove(readCacheKey_(tabName)); } catch (err) { /* the copy simply expires */ }
+}
+
+/** readObjects_ for Roster or Settings through the 60 s copy; any other tab, or any cache problem, reads the Sheet. */
+function readObjectsFast_(tabName) {
+  if (READ_CACHE_TABS.indexOf(tabName) < 0) return readObjects_(tabName);
+  var cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+    var hit = cache.get(readCacheKey_(tabName));
+    if (hit) return rowsFromJson_(hit);
+  } catch (err) { cache = null; }
+  var rows = readObjects_(tabName);
+  try {
+    var text = rowsToJson_(rows);
+    if (cache && text.length < READ_CACHE_MAX_CHARS) cache.put(readCacheKey_(tabName), text, READ_CACHE_SECS);
+  } catch (err) { /* not cached this time */ }
+  return rows;
+}
+
+/** getSettings() through the same copy. */
+function getSettingsFast_() {
+  var out = {};
+  readObjectsFast_(TABS.SETTINGS).forEach(function (r) {
+    if (r.Key) out[String(r.Key).trim()] = String(r.Value).trim();
+  });
+  return out;
 }

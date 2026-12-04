@@ -241,7 +241,7 @@ var SLACK_SAVE_LOCK_MS = 30000;
 /** The part of slackSave_ that needs the lock. Returns { out } to answer as is, or { out, saved: { result, squads } } when a row was written. */
 function slackSaveWrite_(body, rid, dedupe, typedName, makeAnswers, hooks) {
   try {
-    var roster = readObjects_(TABS.ROSTER), settings = getSettings();   // one read of each while the lock is held (a practice logs all at once)
+    var roster = readObjectsFast_(TABS.ROSTER), settings = getSettingsFast_();   // one read of each while the lock is held (a practice logs all at once)
     var access = slackLogAccess_(roster, slackCoachIds_(settings), body.slackUserId, typedName, body.forTeammate === true);
     if (access.status !== 'ok') return { out: { status: access.status } };
     var athlete = access.athlete;

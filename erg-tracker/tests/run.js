@@ -2612,4 +2612,14 @@ test('athleteIdByName_ uses a Roster passed in', () => {
   assert.strictEqual(map['Bo Two'], 'A2');
 });
 
+
+test('rowsToJson_ keeps Dates through the short-lived copy', () => {
+  const rows = [{ Name: 'Ann One', Birthday: new Date(2013, 4, 22), Active: 'Yes', N: 3, Blank: '' }];
+  const back = g.rowsFromJson_(g.rowsToJson_(rows));
+  assert.ok(Object.prototype.toString.call(back[0].Birthday) === '[object Date]' && back[0].Birthday.getTime() === rows[0].Birthday.getTime());
+  assert.strictEqual(back[0].Name, 'Ann One');
+  assert.strictEqual(back[0].N, 3);
+  assert.strictEqual(back[0].Blank, '');
+});
+
 console.log(`${passed} tests passed`);
