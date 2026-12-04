@@ -275,8 +275,7 @@ function scheduleNextOrder_(schedule, nameOf, days) {
 
 /** body: { workoutId, coachName }. Takes a workout off the saved list. Days already planned keep it; nothing is deleted. */
 function processWorkoutUnsave_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processWorkoutUnsave_', 30000);
   try {
     var id = String(body.workoutId || '').trim();
     var existing = readObjects_(TABS.WORKOUTS);
@@ -304,8 +303,7 @@ function processWorkoutList_() {
  * With workoutId, an existing workout is scheduled as is; otherwise a new one is saved with the next ID.
  */
 function processWorkoutSave_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processWorkoutSave_', 30000);
   try {
     scheduleEnsureOrderHeader_();
     var by = String(body.coachName || 'Coach').trim().slice(0, 60) || 'Coach';
@@ -378,8 +376,7 @@ function scheduleRowsToDelete_(schedule, key) {
  * so old results keep the plan they were checked against. The Change log keeps who removed what.
  */
 function processWorkoutDelete_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processWorkoutDelete_', 30000);
   try {
     scheduleEnsureOrderHeader_();
     var by = String(body.coachName || 'Coach').trim().slice(0, 60) || 'Coach';
@@ -414,8 +411,7 @@ function scheduleKeyFromBody_(body) {
  * one), so other days that use the old workout do not change. Fields left out of "to" stay as they are.
  */
 function processWorkoutUpdate_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processWorkoutUpdate_', 30000);
   try {
     scheduleEnsureOrderHeader_();
     var by = String(body.coachName || 'Coach').trim().slice(0, 60) || 'Coach';
@@ -484,8 +480,7 @@ function scheduleMoveList_(dayIdx, pos, dir) {
 
 /** body: { day, workoutId, squad, session, dir: -1 | 1, coachName }. Moves one session earlier or later within its day and renumbers the day. */
 function processWorkoutMove_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processWorkoutMove_', 30000);
   try {
     scheduleEnsureOrderHeader_();
     var by = String(body.coachName || 'Coach').trim().slice(0, 60) || 'Coach';

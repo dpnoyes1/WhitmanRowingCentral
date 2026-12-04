@@ -2664,4 +2664,18 @@ test('cross-source: a Logbook result arriving after the Strava copy removes the 
   assert.deepStrictEqual(Array.from(g.crossLogbookTwins_([ride], 'A901', intervals), (e) => e['Entry ID']), ['E6']);
 });
 
+test('lockSlowNote_: quiet when the wait was short, names the last holder when slow or given up', () => {
+  assert.strictEqual(g.lockSlowNote_('slackSave_', 2000, true, null, 100000), '');
+  const slow = g.lockSlowNote_('slackSave_', 14000, true, { label: 'processLogbookResult_', at: 90000 }, 100000);
+  assert.ok(/waited 14 s/.test(slow) && /processLogbookResult_, 10 s before/.test(slow), slow);
+  const gaveUp = g.lockSlowNote_('slackSave_', 30000, false, null, 100000);
+  assert.ok(/gave up after 30 s/.test(gaveUp) && !/last to take/.test(gaveUp), gaveUp);
+});
+
+test('athleteIdByName_ uses a Roster passed in', () => {
+  const map = g.athleteIdByName_([{ Name: 'Ann One', 'Athlete ID': 'A1', Active: 'Yes' }, { Name: ' Bo Two ', 'Athlete ID': 'A2', Active: 'No' }]);
+  assert.strictEqual(map['Ann One'], 'A1');
+  assert.strictEqual(map['Bo Two'], 'A2');
+});
+
 console.log(`${passed} tests passed`);

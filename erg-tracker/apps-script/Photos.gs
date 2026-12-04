@@ -235,8 +235,8 @@ function photoResendGuard_(result) {
 function photoAttachAfterWrite_(entryId, photoBase64) {
   try {
     var link = savePhotoCopy_(photoBase64, entryId);
-    var lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) throw new Error('Sheet busy, photo link not added');
+    var lock = lockTry_('photoAttachAfterWrite_', 20000);
+    if (!lock) throw new Error('Sheet busy, photo link not added');
     try {
       var found = findEntryBy_('Entry ID', entryId);
       if (!found) throw new Error('Entry not found');

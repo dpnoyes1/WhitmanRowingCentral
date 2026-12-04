@@ -66,8 +66,7 @@ function processWeightsGet_() {
 
 /** body: { athleteId, lb, coachName }. Adds one dated Weights row and logs it. */
 function processWeightsSave_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processWeightsSave_', 30000);
   try {
     var p = weightsParse_(body.lb);
     if (p.error) return { status: 'invalid', message: p.error };

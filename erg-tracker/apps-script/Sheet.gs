@@ -97,10 +97,11 @@ function activeRoster_(includeCoxswains) {
  * Name -> Athlete ID across the whole roster (inactive too, so history resolves).
  * Two active athletes with one name map to null, so a log is refused instead of
  * landing on the wrong one; an inactive row never hides an active one.
+ * A caller that already read the Roster passes it in, to keep reads out of the lock.
  */
-function athleteIdByName_() {
+function athleteIdByName_(roster) {
   var map = {}, active = {};
-  readObjects_(TABS.ROSTER).forEach(function (r) {
+  (roster || readObjects_(TABS.ROSTER)).forEach(function (r) {
     if (!r.Name) return;
     var name = String(r.Name).trim(), isAct = isActive_(r.Active);
     if (name in map && (active[name] || !isAct)) {
@@ -123,4 +124,44 @@ function parseFormDate_(s) {
   var m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) throw new Error('Bad date "' + s + '"');
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+// ---- Script lock with timing (David, 2026-12-03: a whole practice logs at once, so a wave of saves queues on one lock) ----
+
+var LOCK_HOLDER_KEY = 'lock.holder';
+var LOCK_SLOW_MS = 10000;   // a wait longer than this is written to the Change log, so a busy moment shows who held the lock
+
+/**
+ * Pure: the Change log note for a slow or failed lock wait, or '' when the wait was short and it was got.
+ * holder is { label, at } of the last job that took the lock (or null); nowMs is the time the wait ended.
+ */
+function lockSlowNote_(label, waitedMs, got, holder, nowMs) {
+  if (got && waitedMs < LOCK_SLOW_MS) return '';
+  var secs = function (ms) { return Math.round(ms / 1000) + ' s'; };
+  var note = 'Lock: ' + label + (got ? ' waited ' : ' gave up after ') + secs(waitedMs) + (got ? ' for the Sheet lock' : ' waiting for the Sheet lock');
+  if (holder && holder.label && holder.at) note += '; last to take it: ' + holder.label + ', ' + secs(Math.max(0, nowMs - holder.at)) + ' before the wait ended';
+  return note;
+}
+
+/** Tries the script lock for up to ms. Returns the lock, or null when it was not got. Logs a slow or failed wait (never throws). */
+function lockTry_(label, ms) {
+  var lock = LockService.getScriptLock(), start = Date.now(), holder = null, got = false;
+  try { got = lock.tryLock(ms); } catch (err) { got = false; }
+  var end = Date.now();
+  try {
+    var cache = CacheService.getScriptCache();
+    var raw = cache.get(LOCK_HOLDER_KEY);
+    if (raw) holder = JSON.parse(raw);
+    if (got) cache.put(LOCK_HOLDER_KEY, JSON.stringify({ label: label, at: end }), 600);
+  } catch (err) { /* the marker is only a hint */ }
+  var note = lockSlowNote_(label, end - start, got, holder, end);
+  if (note) { try { logChange_({ Who: 'lock', Tab: '(lock)', 'Row ID': label, Note: note }); } catch (err) { /* logging must not break a save */ } }
+  return got ? lock : null;
+}
+
+/** Like lockTry_ but throws when the lock is not got (the old waitLock behaviour). */
+function lockWait_(label, ms) {
+  var lock = lockTry_(label, ms);
+  if (!lock) throw new Error('Could not obtain the Sheet lock for ' + label + ' after ' + ms + ' ms');
+  return lock;
 }

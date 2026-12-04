@@ -302,8 +302,7 @@ function numOrBlank_(x) {
 function processLogbookResult_(body) {
   var result = body.result || {};
   if (!result.id) return { status: 'error', error: 'missing result id' };
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processLogbookResult_', 30000);
   try {
     var rid = 'logbook:' + result.id;
     var existing = findEntryRow_(rid);
@@ -501,8 +500,7 @@ function setEntryCells_(row, updates) {
 
 /** doPost action logbook-confirm: {athleteId, entryId, sessionType, makeupFor, rpe, benchmark}. */
 function processLogbookConfirm_(body) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processLogbookConfirm_', 30000);
   try {
     var found = findEntryBy_('Entry ID', body.entryId);
     if (!found) return { status: 'error', error: 'session not found' };
@@ -603,8 +601,7 @@ function processSlackLogbookConfirm_(body) {
 
 /** doPost action logbook-accept-due (the site's poll calls it every 15 minutes). */
 function processLogbookAcceptDue_() {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = lockWait_('processLogbookAcceptDue_', 30000);
   try {
     var entries = readObjects_(TABS.ENTRIES);
     var due = logbookDueIds(entries, new Date(), readObjects_(TABS.INTERVALS));
