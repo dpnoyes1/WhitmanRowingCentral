@@ -114,6 +114,32 @@ function slackPhotoSession_(squad, date, practices, entries, chosen, isTest) {
   return { type: 'OYO', makeupFor: '' };
 }
 
+/**
+ * The test a photo is when the plan says so (David, 2026-12-05: the Dec 4 "1 Minute Test" photos said "1:00", so none
+ * counted). A single RowErg piece of 2000 m, 20:00 or 1:00 on a day whose published plan for the athlete's squad has a
+ * workout with "test" in its name (not warm up / cool down) of that same size is that test. Returns '2000m', '20min',
+ * '1min' or ''. Pure.
+ */
+function plannedTestShape_(photo, squad, schedule, workouts) {
+  var pieces = photo.pieces || [];
+  if (photo.machine === 'BikeErg' || pieces.length !== 1) return '';
+  var p = pieces[0], shape = '';
+  if (Number(p.meters) === 2000) shape = '2000m';
+  else if (Number(p.timeS) === 1200) shape = '20min';
+  else if (Number(p.timeS) === 60) shape = '1min';
+  if (!shape) return '';
+  var date = parseFormDate_(String(photo.date || ''));
+  var rows = planCandidates({ Date: date, 'Session type': 'Practice' }, squad, schedule, workouts);
+  var names = {};
+  (workouts || []).forEach(function (w) { names[String(w['Workout ID']).trim()] = String(w.Name || ''); });
+  var hit = rows.some(function (r) {
+    var n = names[String(r['Workout ID']).trim()] || '';
+    return /test/i.test(n) && !/warm|cool/i.test(n) &&
+      (shape === '1min' ? /\b1(:00| min|')/i.test(n) : shape === '20min' ? /\b20(:00| min|')/i.test(n) : /\b2000|\b2k/i.test(n));
+  });
+  return hit ? shape : '';
+}
+
 /** doPost action 'slack-photo': body { slackUserId, slackName, token, athlete, photo }. photo.sessionType / photo.makeupFor answer "Make-up or OYO?". */
 function processSlackPhoto_(body) {
   var photo = body.photo || {};
@@ -126,6 +152,9 @@ function processSlackPhoto_(body) {
     beforeParse: function (athlete) {
       var tz = ss_().getSpreadsheetTimeZone();
       var day = function (d) { return d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : ''; };
+      if (!photo.benchmark) {   // the plan says it is a test, whatever the screen's title says
+        try { photo.benchmark = plannedTestShape_(photo, athlete.Squad, readObjects_(TABS.SCHEDULE), readObjects_(TABS.WORKOUTS)); } catch (e) { photo.benchmark = ''; }
+      }
       session = slackPhotoSession_(athlete.Squad, String(photo.date || ''), classifierPractices_(day),
         classifierEntries_(athlete['Athlete ID'], day, ''), { sessionType: photo.sessionType, makeupFor: photo.makeupFor }, !!photo.benchmark);
       return session.ask ? { status: 'ask_makeup', missed: session.missed, athlete: String(athlete.Name).trim() } : null;

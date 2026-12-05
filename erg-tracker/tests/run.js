@@ -1727,6 +1727,17 @@ test('slack photo: a 2k or 20-minute piece the athlete calls a test writes the B
   assert.strictEqual(g.parseSubmission(g.slackPhotoAnswers({ ...two, benchmark: '' }, 'Jane Smith'), ctxFor()).benchmark, undefined, 'no answer means a normal workout');
 });
 
+test('plannedTestShape_: a 1:00 photo on a planned "1 Minute Test" day is a 1\' test', () => {
+  const sched = [{ Date: new Date(2026, 11, 4), Session: 'Practice', Squad: 'Varsity', 'Workout ID': 'W18' }, { Date: new Date(2026, 11, 3), Session: 'Practice', Squad: 'Varsity', 'Workout ID': 'W19' }];
+  const wk = [{ 'Workout ID': 'W18', Name: '1 Minute Test' }, { 'Workout ID': 'W19', Name: '6 x 0:30 Sprint' }];
+  const ph = (date, timeS, machine) => ({ date, machine: machine || 'RowErg', pieces: [{ timeS, meters: 250 }] });
+  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 60), 'Varsity', sched, wk), '1min');
+  assert.strictEqual(g.plannedTestShape_(ph('2026-12-03', 60), 'Varsity', sched, wk), '', 'no test planned that day');
+  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 61), 'Varsity', sched, wk), '', 'not exactly 1:00');
+  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 60, 'BikeErg'), 'Varsity', sched, wk), '', 'BikeErg never');
+  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 1200), 'Varsity', sched, wk), '', 'wrong size for the planned test');
+});
+
 test('slack photo: a weekend or no-practice day is OYO unless the athlete has an open make-up (David, 2026-11-18)', () => {
   // Fake schedule: Girls practice Mon 11/16 (missed), Tue 11/17 (logged), Wed 11/18 canceled; nothing Sat 11/21.
   const practices = [
