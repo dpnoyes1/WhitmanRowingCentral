@@ -115,29 +115,24 @@ function slackPhotoSession_(squad, date, practices, entries, chosen, isTest) {
 }
 
 /**
- * The test a photo is when the plan says so (David, 2026-12-05: the Dec 4 "1 Minute Test" photos said "1:00", so none
- * counted). A single RowErg piece of 2000 m, 20:00 or 1:00 on a day whose published plan for the athlete's squad has a
- * workout with "test" in its name (not warm up / cool down) of that same size is that test. Returns '2000m', '20min',
- * '1min' or ''. Pure.
+ * Should ErgBot ask "Was this a test?" about a single 20:00 RowErg piece (David, 2026-12-05)? Asked unless the day's
+ * published plan for the squad has a plain 20:00 workout (no "test" in its name) and no test-named one: then it is the
+ * planned steady piece and saves with no question. A day with a planned test, or with no 20:00 workout, asks.
+ * (A single 2000 m or 1:00 piece is always asked: the site does that without calling here.) Pure.
  */
-function plannedTestShape_(photo, squad, schedule, workouts) {
-  var pieces = photo.pieces || [];
-  if (photo.machine === 'BikeErg' || pieces.length !== 1) return '';
-  var p = pieces[0], shape = '';
-  if (Number(p.meters) === 2000) shape = '2000m';
-  else if (Number(p.timeS) === 1200) shape = '20min';
-  else if (Number(p.timeS) === 60) shape = '1min';
-  if (!shape) return '';
-  var date = parseFormDate_(String(photo.date || ''));
-  var rows = planCandidates({ Date: date, 'Session type': 'Practice' }, squad, schedule, workouts);
-  var names = {};
-  (workouts || []).forEach(function (w) { names[String(w['Workout ID']).trim()] = String(w.Name || ''); });
-  var hit = rows.some(function (r) {
-    var n = names[String(r['Workout ID']).trim()] || '';
-    return /test/i.test(n) && !/warm|cool/i.test(n) &&
-      (shape === '1min' ? /\b1(:00| min|')/i.test(n) : shape === '20min' ? /\b20(:00| min|')/i.test(n) : /\b2000|\b2k/i.test(n));
-  });
-  return hit ? shape : '';
+function ask20Test_(date, squad, schedule, workouts) {
+  var rows = planCandidates({ Date: parseFormDate_(String(date || '')), 'Session type': 'Practice' }, squad, schedule, workouts);
+  var byId = {};
+  (workouts || []).forEach(function (w) { var id = String(w['Workout ID']).trim(); (byId[id] = byId[id] || []).push(w); });
+  var steady = false;
+  for (var i = 0; i < rows.length; i++) {
+    var ws = byId[String(rows[i]['Workout ID']).trim()] || [];
+    var is20 = ws.length === 1 && String(ws[0]['Work type']) === 'Time' && Number(ws[0].Reps || 1) === 1 && parseTime(String(ws[0].Work)) === 1200;
+    if (!is20) continue;
+    if (/test/i.test(String(ws[0].Name || '')) && !/warm|cool/i.test(String(ws[0].Name || ''))) return true;
+    steady = true;
+  }
+  return !steady;
 }
 
 /** doPost action 'slack-photo': body { slackUserId, slackName, token, athlete, photo }. photo.sessionType / photo.makeupFor answer "Make-up or OYO?". */
@@ -152,8 +147,10 @@ function processSlackPhoto_(body) {
     beforeParse: function (athlete) {
       var tz = ss_().getSpreadsheetTimeZone();
       var day = function (d) { return d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : ''; };
-      if (!photo.benchmark) {   // the plan says it is a test, whatever the screen's title says
-        try { photo.benchmark = plannedTestShape_(photo, athlete.Squad, readObjects_(TABS.SCHEDULE), readObjects_(TABS.WORKOUTS)); } catch (e) { photo.benchmark = ''; }
+      if (photo.askTest === '20min' && !photo.benchmark) {   // asked unless the plan has a steady 20:00 that day
+        var askIt = true;
+        try { askIt = ask20Test_(photo.date, athlete.Squad, readObjects_(TABS.SCHEDULE), readObjects_(TABS.WORKOUTS)); } catch (e) { askIt = true; }
+        if (askIt) return { status: 'ask_test', shape: '20min', athlete: String(athlete.Name).trim() };
       }
       session = slackPhotoSession_(athlete.Squad, String(photo.date || ''), classifierPractices_(day),
         classifierEntries_(athlete['Athlete ID'], day, ''), { sessionType: photo.sessionType, makeupFor: photo.makeupFor }, !!photo.benchmark);

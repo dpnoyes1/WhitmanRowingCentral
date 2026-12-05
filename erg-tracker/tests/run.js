@@ -1727,15 +1727,18 @@ test('slack photo: a 2k or 20-minute piece the athlete calls a test writes the B
   assert.strictEqual(g.parseSubmission(g.slackPhotoAnswers({ ...two, benchmark: '' }, 'Jane Smith'), ctxFor()).benchmark, undefined, 'no answer means a normal workout');
 });
 
-test('plannedTestShape_: a 1:00 photo on a planned "1 Minute Test" day is a 1\' test', () => {
-  const sched = [{ Date: new Date(2026, 11, 4), Session: 'Practice', Squad: 'Varsity', 'Workout ID': 'W18' }, { Date: new Date(2026, 11, 3), Session: 'Practice', Squad: 'Varsity', 'Workout ID': 'W19' }];
-  const wk = [{ 'Workout ID': 'W18', Name: '1 Minute Test' }, { 'Workout ID': 'W19', Name: '6 x 0:30 Sprint' }];
-  const ph = (date, timeS, machine) => ({ date, machine: machine || 'RowErg', pieces: [{ timeS, meters: 250 }] });
-  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 60), 'Varsity', sched, wk), '1min');
-  assert.strictEqual(g.plannedTestShape_(ph('2026-12-03', 60), 'Varsity', sched, wk), '', 'no test planned that day');
-  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 61), 'Varsity', sched, wk), '', 'not exactly 1:00');
-  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 60, 'BikeErg'), 'Varsity', sched, wk), '', 'BikeErg never');
-  assert.strictEqual(g.plannedTestShape_(ph('2026-12-04', 1200), 'Varsity', sched, wk), '', 'wrong size for the planned test');
+test('ask20Test_: a 20:00 photo is asked unless the plan has a steady 20:00 that day (David, 2026-12-05)', () => {
+  const day = (d, id) => ({ Date: new Date(2026, 11, d), Session: 'Practice', Squad: 'Varsity', 'Workout ID': id });
+  const sched = [day(4, 'W1'), day(3, 'W2'), day(2, 'W3'), day(1, 'W4')];
+  const wk = [
+    { 'Workout ID': 'W1', Name: '20:00 Test', 'Work type': 'Time', Reps: 1, Work: '20:00' },
+    { 'Workout ID': 'W2', Name: 'Steady', 'Work type': 'Time', Reps: 1, Work: '20:00' },
+    { 'Workout ID': 'W3', Name: '6 x 0:30 Sprint', 'Work type': 'Time', Reps: 6, Work: '0:30' },
+    { 'Workout ID': 'W4', Name: '4 x 20:00', 'Work type': 'Time', Reps: 4, Work: '20:00' }];
+  assert.strictEqual(g.ask20Test_('2026-12-04', 'Varsity', sched, wk), true, 'planned 20 test asks');
+  assert.strictEqual(g.ask20Test_('2026-12-03', 'Varsity', sched, wk), false, 'planned steady 20:00 does not');
+  assert.strictEqual(g.ask20Test_('2026-12-02', 'Varsity', sched, wk), true, 'no 20:00 planned asks');
+  assert.strictEqual(g.ask20Test_('2026-12-01', 'Varsity', sched, wk), true, '4 x 20:00 is not a single 20:00');
 });
 
 test('slack photo: a weekend or no-practice day is OYO unless the athlete has an open make-up (David, 2026-11-18)', () => {

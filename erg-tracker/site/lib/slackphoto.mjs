@@ -115,9 +115,10 @@ export function titleSaysTest(title) {
 /**
  * A single RowErg piece of exactly 2000 m, 20:00 or 1:00 might be a benchmark
  * test (David, 2026-11-03). Returns '2000m', '20min', '1min' or '' (BikeErg never counts).
+ * The title is not used: a photo title never says "test" (David, 2026-12-05). A 2000 m or 1:00 piece is always asked
+ * about; a 20:00 piece is asked unless the day's plan has a steady 20:00 (the Sheet decides, 'ask_test').
  */
-export function benchmarkShape(machine, pieces, title) {
-  if (!titleSaysTest(title)) return '';
+export function benchmarkShape(machine, pieces) {
   if (machine !== 'RowErg' || !pieces || pieces.length !== 1) return '';
   const p = pieces[0];
   if (Number(p.meters) === 2000) return '2000m';
@@ -125,6 +126,8 @@ export function benchmarkShape(machine, pieces, title) {
   if (Number(p.timeS) === 60) return '1min';
   return '';
 }
+/** The card fields for a test-shaped piece: 2000 m and 1:00 ask now; 20:00 asks only if the Sheet says so when it saves. */
+const askFields = (shape) => (shape === '20min' ? { ask: null, plan20: true } : { ask: shape });
 const TEST_NAME = { '2000m': '2k', '20min': "20'", '1min': "1'" };
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -440,7 +443,7 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
     await store.delete('pending:' + user);
     for (const item of pending.multi) {
       const tok = randomBytes(9).toString('hex');
-      const c = { user, athlete: who.athlete, ...(forTeammate ? { forTeammate: true } : {}), ...item, summary: `${item.label}: ${item.summary}`, ask: benchmarkShape(item.machine, item.pieces, item.title), multi: true };
+      const c = { user, athlete: who.athlete, ...(forTeammate ? { forTeammate: true } : {}), ...item, summary: `${item.label}: ${item.summary}`, ...askFields(benchmarkShape(item.machine, item.pieces)), multi: true };
       await store.set('card:' + tok, c);
       if (c.dateAsk) { const t = dateQuestion(c); await say(t, dateBlocks(t, tok, c)); }   // buttons only: a typed date could not say which photo
       else if ((picked || forTeammate) && !c.ask) { await saveNow(c, tok); }   // the name tap was the one click (David, 2026-12-02)
@@ -449,8 +452,8 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
     return { status: 'cards', athlete: who.athlete, count: pending.multi.length };
   }
   const token = randomBytes(9).toString('hex');
-  const shape = benchmarkShape(pending.machine, pending.pieces, pending.title);
-  const card = { user, athlete: who.athlete, ...(forTeammate ? { forTeammate: true } : {}), ...pending, ask: shape };   // keeps the photo copy until she saves
+  const shape = benchmarkShape(pending.machine, pending.pieces);
+  const card = { user, athlete: who.athlete, ...(forTeammate ? { forTeammate: true } : {}), ...pending, ...askFields(shape) };   // keeps the photo copy until she saves
   await store.set('card:' + token, card);
   await store.delete('pending:' + user);
   if (card.dateAsk) {   // the date comes first; a typed date answers it too
@@ -465,7 +468,7 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
     return { ...out, athlete: who.athlete };
   }
   await say(next.text, next.blocks);
-  return { status: 'card', athlete: who.athlete, ...(shape ? { asked: shape } : {}) };
+  return { status: 'card', athlete: who.athlete, ...(shape && shape !== '20min' ? { asked: shape } : {}) };
 }
 
 /** A press on a card: Save (or a test Yes/No) saves, Cancel drops it, a name button picks the athlete. */
@@ -590,7 +593,7 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
   let result;
   try {
     result = await callSheet(envFn, fetchImpl, { action: 'slack-photo', slackUserId: payload.user.id, slackName: name, token, athlete: card.athlete, ...(card.forTeammate ? { forTeammate: true } : {}),
-      photo: { benchmark, date: card.date, machine: card.machine, title: card.title, pieces: card.pieces, rpe: '', note: card.note, image: card.image || '', ...(session || {}) } }, { retries: BUSY_RETRIES, delayMs: BUSY_DELAY_MS });   // a busy Sheet is retried; the same token keeps it from saving twice
+      photo: { benchmark, ...(card.plan20 && yesNo === null ? { askTest: '20min' } : {}), date: card.date, machine: card.machine, title: card.title, pieces: card.pieces, rpe: '', note: card.note, image: card.image || '', ...(session || {}) } }, { retries: BUSY_RETRIES, delayMs: BUSY_DELAY_MS });   // a busy Sheet is retried; the same token keeps it from saving twice
   } catch (err) {
     result = { status: 'error', error: err.message };
   }
@@ -612,6 +615,11 @@ export async function handlePhotoButton(payload, envFn, deps = {}) {
     await store.set('card:' + token, asking);
     const q = `${base}${sessionQuestion(asking.sessionAsk)}`;
     await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: q, blocks: sessionBlocks(q, token, asking.sessionAsk) });
+  } else if (result.status === 'ask_test') {
+    const asking = { ...card, ask: result.shape || '20min', plan20: false };
+    await store.set('card:' + token, asking);
+    const n = nextBlocks(asking, token);
+    await sendReply(envFn, fetchImpl, payload, { replace_original: true, text: n.text, blocks: n.blocks });
   } else if (result.status === 'duplicate') {
     await done(':information_source: Already saved. Nothing changed.');
   } else {
