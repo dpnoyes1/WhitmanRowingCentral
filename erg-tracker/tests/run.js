@@ -1727,6 +1727,20 @@ test('slack photo: a 2k or 20-minute piece the athlete calls a test writes the B
   assert.strictEqual(g.parseSubmission(g.slackPhotoAnswers({ ...two, benchmark: '' }, 'Jane Smith'), ctxFor()).benchmark, undefined, 'no answer means a normal workout');
 });
 
+test('ask20Test_: a 20:00 photo is asked unless the plan has a steady 20:00 that day (David, 2026-12-05)', () => {
+  const day = (d, id) => ({ Date: new Date(2026, 11, d), Session: 'Practice', Squad: 'Varsity', 'Workout ID': id });
+  const sched = [day(4, 'W1'), day(3, 'W2'), day(2, 'W3'), day(1, 'W4')];
+  const wk = [
+    { 'Workout ID': 'W1', Name: '20:00 Test', 'Work type': 'Time', Reps: 1, Work: '20:00' },
+    { 'Workout ID': 'W2', Name: 'Steady', 'Work type': 'Time', Reps: 1, Work: '20:00' },
+    { 'Workout ID': 'W3', Name: '6 x 0:30 Sprint', 'Work type': 'Time', Reps: 6, Work: '0:30' },
+    { 'Workout ID': 'W4', Name: '4 x 20:00', 'Work type': 'Time', Reps: 4, Work: '20:00' }];
+  assert.strictEqual(g.ask20Test_('2026-12-04', 'Varsity', sched, wk), true, 'planned 20 test asks');
+  assert.strictEqual(g.ask20Test_('2026-12-03', 'Varsity', sched, wk), false, 'planned steady 20:00 does not');
+  assert.strictEqual(g.ask20Test_('2026-12-02', 'Varsity', sched, wk), true, 'no 20:00 planned asks');
+  assert.strictEqual(g.ask20Test_('2026-12-01', 'Varsity', sched, wk), true, '4 x 20:00 is not a single 20:00');
+});
+
 test('slack photo: a weekend or no-practice day is OYO unless the athlete has an open make-up (David, 2026-11-18)', () => {
   // Fake schedule: Girls practice Mon 11/16 (missed), Tue 11/17 (logged), Wed 11/18 canceled; nothing Sat 11/21.
   const practices = [

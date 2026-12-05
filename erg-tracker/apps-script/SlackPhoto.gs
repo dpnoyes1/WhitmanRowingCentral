@@ -114,6 +114,27 @@ function slackPhotoSession_(squad, date, practices, entries, chosen, isTest) {
   return { type: 'OYO', makeupFor: '' };
 }
 
+/**
+ * Should ErgBot ask "Was this a test?" about a single 20:00 RowErg piece (David, 2026-12-05)? Asked unless the day's
+ * published plan for the squad has a plain 20:00 workout (no "test" in its name) and no test-named one: then it is the
+ * planned steady piece and saves with no question. A day with a planned test, or with no 20:00 workout, asks.
+ * (A single 2000 m or 1:00 piece is always asked: the site does that without calling here.) Pure.
+ */
+function ask20Test_(date, squad, schedule, workouts) {
+  var rows = planCandidates({ Date: parseFormDate_(String(date || '')), 'Session type': 'Practice' }, squad, schedule, workouts);
+  var byId = {};
+  (workouts || []).forEach(function (w) { var id = String(w['Workout ID']).trim(); (byId[id] = byId[id] || []).push(w); });
+  var steady = false;
+  for (var i = 0; i < rows.length; i++) {
+    var ws = byId[String(rows[i]['Workout ID']).trim()] || [];
+    var is20 = ws.length === 1 && String(ws[0]['Work type']) === 'Time' && Number(ws[0].Reps || 1) === 1 && parseTime(String(ws[0].Work)) === 1200;
+    if (!is20) continue;
+    if (/test/i.test(String(ws[0].Name || '')) && !/warm|cool/i.test(String(ws[0].Name || ''))) return true;
+    steady = true;
+  }
+  return !steady;
+}
+
 /** doPost action 'slack-photo': body { slackUserId, slackName, token, athlete, photo }. photo.sessionType / photo.makeupFor answer "Make-up or OYO?". */
 function processSlackPhoto_(body) {
   var photo = body.photo || {};
@@ -126,6 +147,11 @@ function processSlackPhoto_(body) {
     beforeParse: function (athlete) {
       var tz = ss_().getSpreadsheetTimeZone();
       var day = function (d) { return d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : ''; };
+      if (photo.askTest === '20min' && !photo.benchmark) {   // asked unless the plan has a steady 20:00 that day
+        var askIt = true;
+        try { askIt = ask20Test_(photo.date, athlete.Squad, readObjects_(TABS.SCHEDULE), readObjects_(TABS.WORKOUTS)); } catch (e) { askIt = true; }
+        if (askIt) return { status: 'ask_test', shape: '20min', athlete: String(athlete.Name).trim() };
+      }
       session = slackPhotoSession_(athlete.Squad, String(photo.date || ''), classifierPractices_(day),
         classifierEntries_(athlete['Athlete ID'], day, ''), { sessionType: photo.sessionType, makeupFor: photo.makeupFor }, !!photo.benchmark);
       return session.ask ? { status: 'ask_makeup', missed: session.missed, athlete: String(athlete.Name).trim() } : null;

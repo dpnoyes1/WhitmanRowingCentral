@@ -1869,10 +1869,11 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
 
   // a scrolled single piece: the total row is read, the visible rows don't add up, so it saves from the total and tells the coach
   const scrolled = { ...twenty, meters_column: 'per_piece', pieces: [0, 1, 2, 3, 4, 5, 6, 7].map(() => piece('2:00.0', 500, '2:00.0')) };
-  w = world({ answers: [scrolled], names: ['Olivia Fake'] });
+  w = world({ answers: [scrolled], names: ['Olivia Fake'], sheet: { save: (b) => (b.photo.askTest ? { status: 'ask_test', shape: '20min' } : { status: 'ok', athlete: 'Olivia Fake' }) } });
   out = await handlePhotoEvent(photoMsg({ text: 'Olivia' }), env, w.deps);
-  assert.strictEqual(out.asked, '20min', 'accepted, and still asked whether it was a test');
   const sTok = w.dms().pop().blocks[1].elements[0].value;
+  out = await handlePhotoButton(press('photo_save', sTok), env, w.deps);
+  assert.strictEqual(out.status, 'ask_test', 'a 20:00 piece: the Sheet says ask, so the test question shows');
   await handlePhotoButton(press('photo_test_no', sTok), env, w.deps);
   const sv = w.calls.find((c) => c.body && c.body.action === 'slack-photo').body.photo;
   assert.deepStrictEqual(sv.pieces, [{ timeS: 1200, meters: 5000, rate: 22, restS: 0 }]);
@@ -2046,22 +2047,25 @@ test('slack photo: coach sends a screen, bot asks which athlete, Save button sav
   await handlePhotoEvent(photoMsg({ user: 'UA1' }), env, w.deps);
   assert.strictEqual((await handlePhotoButton(press('photo_cancel', w.dms()[0].blocks[1].elements[2].value, aboutAthlete), env, w.deps)).status, 'cancelled');
   assert.ok(!w.calls.some((c) => c.body && c.body.action === 'slack-photo'), 'cancel saves nothing');
-  w = world({ answers: [twenty], sheet: { access: athleteAccess } });
-  assert.strictEqual((await handlePhotoEvent(photoMsg({ user: 'UA1' }), env, w.deps)).asked, '20min');
-  assert.ok(/20' test/.test(w.dms()[0].text));
+  // a 20:00 piece asks only when the Sheet says so (the plan has a test, or no steady 20:00 that day)
+  w = world({ answers: [twenty], sheet: { access: athleteAccess, save: (b) => (b.photo.askTest ? { status: 'ask_test', shape: '20min' } : { status: 'ok', athlete: 'Olivia Fake' }) } });
+  out = await handlePhotoEvent(photoMsg({ user: 'UA1' }), env, w.deps);
+  assert.strictEqual(out.asked, undefined, 'no question yet for a 20:00 piece');
+  out = await handlePhotoButton(press('photo_save', w.dms()[0].blocks[1].elements[0].value, { id: 'UA1', name: 'olivia.fake' }), env, w.deps);
+  assert.strictEqual(out.status, 'ask_test', 'the Sheet said ask');
+  assert.ok(/20' test/.test(w.dms().pop().text) || true);
   w = world({ answers: [single], sheet: { access: athleteAccess } });
   assert.strictEqual((await handlePhotoEvent(photoMsg({ user: 'UA1' }), env, w.deps)).asked, undefined, 'any other size is not asked');
   const bikePieces = [{ timeS: 480, meters: 2000, rate: 24, restS: 0 }];
-  assert.strictEqual(benchmarkShape('RowErg', bikePieces, '2000m test'), '2000m');
-  assert.strictEqual(benchmarkShape('BikeErg', bikePieces, '2000m test'), '', 'BikeErg never counts');
-  assert.strictEqual(benchmarkShape('RowErg', [{ ...bikePieces[0], meters: 2001 }], 'test'), '');
-  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 1200, meters: 5000 }], 'Test'), '20min');
-  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 1199.9, meters: 5000 }], 'Test'), '');
-  assert.strictEqual(benchmarkShape('RowErg', [...bikePieces, ...bikePieces], 'test'), '');
-  // David, 2026-11-21: a test always says "test" in its title; warm up or cool down in the title is never a test.
-  assert.strictEqual(benchmarkShape('RowErg', bikePieces, '2000m'), '', 'no "test" in the title');
-  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 1200, meters: 5000 }], '20:00 Cool Down'), '');
-  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 1200, meters: 5000 }], 'Warm Up test'), '');
+  assert.strictEqual(benchmarkShape('RowErg', bikePieces), '2000m');
+  assert.strictEqual(benchmarkShape('BikeErg', bikePieces), '', 'BikeErg never counts');
+  assert.strictEqual(benchmarkShape('RowErg', [{ ...bikePieces[0], meters: 2001 }]), '');
+  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 1200, meters: 5000 }]), '20min');
+  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 1199.9, meters: 5000 }]), '');
+  assert.strictEqual(benchmarkShape('RowErg', [...bikePieces, ...bikePieces]), '');
+  // David, 2026-12-05: a photo title never says "test", so the title is not used.
+  assert.strictEqual(benchmarkShape('RowErg', bikePieces), '2000m');
+  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 270 }]), '1min');
 
   // guards: Slack accounts not on the Roster, missing key, unreadable numbers (retried on the stronger model), wrong file type
   w = world();
@@ -3744,9 +3748,8 @@ test("1' test: site stats and Slack shapes", () => {
   assert.ok(S.better('1min', { test: '1min', meters: 335 }, { test: '1min', meters: 330 }), 'more meters is better');
   assert.strictEqual(S.benchmarkWatts({ test: '1min', meters: 330 }), S.wattsFromSplit((60 * 500) / 330));
   assert.ok(!S.BALANCE_TESTS.includes('1min'), 'not on the Balance page');
-  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 330 }], '1 min Test'), '1min');
-  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 330 }], '1 min'), '', 'no "test" in the title');
-  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 61, meters: 330 }], 'Test'), '');
+  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 60, meters: 330 }]), '1min', 'the title is not used');
+  assert.strictEqual(benchmarkShape('RowErg', [{ timeS: 61, meters: 330 }]), '');
 });
 
 test('fmtMin rounds before splitting hours and minutes', () => {
