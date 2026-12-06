@@ -262,7 +262,7 @@ function logbookTinyResult_(result, pieces) {
   if (pieces.length > 1) return false;
   var t = Number(pieces[0] && pieces[0].timeS) || 0;
   if (t >= LOGBOOK_MIN_SINGLE_S) return false;
-  if (isOneMinuteTest_(result, t)) return false;   // a 1' test is one 60 s piece with "test" in its title
+  if (isOneMinuteTest_(result, t)) return false;   // a 1' test is one 60 s rower piece
   var d = Number(pieces[0] && pieces[0].distanceM) || Number(result.distanceM) || 0;
   var is100 = result.machine === 'rower' && d >= 95 && d <= 105;
   return !is100;
@@ -274,18 +274,19 @@ function titleSaysTest_(title) {
   return /test/i.test(t) && !/warm|cool/i.test(t);
 }
 
-/** A single rower piece of 1:00 (59 to 61 s) with "test" in its title: the shape of a 1' test. Pure. */
+/** A single rower piece of 1:00 (59 to 61 s): the shape of a 1' test, whatever the title (David, 2026-12-05: a piece of exactly one minute always gets "Was this a test?"). Warm up or cool down in the title is never a test. Pure. */
 function isOneMinuteTest_(result, workS) {
-  return result.machine === 'rower' && titleSaysTest_(result.name) && workS >= 59 && workS <= 61;
+  return result.machine === 'rower' && !/warm|cool/i.test(String(result.name || '')) && workS >= 59 && workS <= 61;
 }
 
 /** One 2,000 m piece, one 20:00 piece or one 1:00 piece with "test" in its title: the shape of a 2k, 20' or 1' test. */
 function isBenchmarkShape_(result) {
-  if (!titleSaysTest_(result.name)) return false;
   var d = Number(result.distanceM);
   var t = Number(result.timeS);
-  return result.machine === 'rower' && ((d >= 1990 && d <= 2010 && (result.intervals || []).length <= 1) ||
-    (t >= 1195 && t <= 1205) || (t >= 59 && t <= 61 && (result.intervals || []).length <= 1));
+  var single = (result.intervals || []).length <= 1;
+  if (result.machine === 'rower' && single && isOneMinuteTest_(result, t)) return true;   // 1:00: asked whatever the title
+  if (!titleSaysTest_(result.name)) return false;
+  return result.machine === 'rower' && ((d >= 1990 && d <= 2010 && single) || (t >= 1195 && t <= 1205));
 }
 
 function round1_(x) {
