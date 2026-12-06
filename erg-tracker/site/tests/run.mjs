@@ -662,6 +662,24 @@ test('refresh-now: coaches only', async () => {
   assert.strictEqual((await handleRefreshNow(new Request('https://x/api/refresh-now'), env2)).status, 404);
 });
 
+test('logbook recheck: lists only single 1:00 rower pieces on the day, coaches only', async () => {
+  const { isOneMinutePiece, recheckOneMinute } = await import('../lib/logbook-recheck.mjs');
+  assert.strictEqual(isOneMinutePiece({ type: 'rower', time: 600 }), true);
+  assert.strictEqual(isOneMinutePiece({ type: 'rower', time: 590 }), true);
+  assert.strictEqual(isOneMinutePiece({ type: 'rower', time: 700 }), false);
+  assert.strictEqual(isOneMinutePiece({ type: 'bike', time: 600 }), false);
+  assert.strictEqual(isOneMinutePiece({ type: 'rower', time: 600, workout: { intervals: [{}, {}] } }), false);
+  const env2 = (k) => ({ SESSION_SECRET: 's', C2_CLIENT_ID: 'x', C2_CLIENT_SECRET: 'y' })[k];
+  const store = { list: async () => ['conn/A901', 'conn/A902'], get: async () => null };
+  const out = await recheckOneMinute(env2, store, async () => ({ status: 200, json: async () => ({}) }), '2026-12-04');
+  assert.strictEqual(out.failed, 2, 'no token: counted as failed, nothing thrown');
+  assert.deepStrictEqual(out.found, []);
+  const { handleRecheck } = await import('../functions/logbook-recheck.mjs');
+  const r = await handleRecheck(new Request('https://x/api/logbook-recheck?day=2026-12-04'), env2);
+  assert.ok([401, 403].includes(r.status));
+  assert.strictEqual((await handleRecheck(new Request('https://x/api/logbook-recheck', { method: 'POST' }), env2)).status, 404);
+});
+
 test('feed: posts the key, caches 10 seconds, serves stale on error', async () => {
   clearFeedCache();
   const env = (k) => ({ FEED_URL: 'https://script.example/exec', FEED_KEY: 'fake-key' })[k];
