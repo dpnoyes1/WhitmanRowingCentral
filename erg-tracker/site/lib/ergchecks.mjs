@@ -205,6 +205,10 @@ export function runChecks(input, ctx) {
     }
   }
 
+  if (read.live) {
+    issues.push(issue('live_screen', 'flag', '', `Photo of a workout in progress: saved the elapsed time and meters shown (${formatClock(read.totalTimeS)}, ${read.totalMeters} m), not the finished workout`, true));
+  }
+
   // Pace: time must match meters at the average split.
   if (read.machine && read.avgSplitS) {
     const d = splitUnit(read.machine);
@@ -214,7 +218,9 @@ export function runChecks(input, ctx) {
     // (a 20:00 piece can be 0.9 s off), never noticeably shorter. Meters are whole numbers, hence the 0.3 s
     // cushion. Time and meters are the truth; the split only catches a misread digit (David, 2026-11-07).
     const gap = read.totalTimeS - expect;
-    if (!read.calculated.length && (gap > 0.1 * (read.totalMeters / d) + 0.3 || gap < -0.3)) {
+    // A live clock shows whole seconds and the distance moves while the photo is taken: 1.5 s either way.
+    const [hi, lo] = read.live ? [1.5, -1.5] : [0.1 * (read.totalMeters / d) + 0.3, -0.3];
+    if (!read.calculated.length && (gap > hi || gap < lo)) {
       issues.push(issue('pace_mismatch', 'hold',
         `The numbers on this photo don't add up (${read.totalMeters} m at ${formatClock(read.avgSplitS)} should take ${formatClock(expect)} but the screen says ${formatClock(read.totalTimeS)}). ${resend} A coach has been told.`,
         `Time ${formatClock(read.totalTimeS)} vs ${formatClock(expect)} from ${read.totalMeters} m at ${formatClock(read.avgSplitS)}`));
