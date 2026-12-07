@@ -46,6 +46,17 @@ const okReply = (obj, extra = {}) => ({
 });
 
 export default function photoTests(test) {
+  test('photo: a live mid-workout BikeErg screen is read and saved as shown (Alexa, 2026-12-07)', () => {
+    const live = answer({ live_screen: true, title: '', split_label: '/1000m', rate_label: 'rpm', total: { time: '15:07', meters: 6354, avg_split: '2:22.8', avg_rate: null }, meters_column: 'none', pieces: [] });
+    const res = C.runChecks(R.normalizeRead(live), { today: TODAY, priorTotals: [] });
+    assert.strictEqual(res.read.machine, 'BikeErg');
+    assert.strictEqual(res.status, 'clean');
+    assert.ok(codes(res).includes('live_screen'));
+    // the same numbers on a finished screen are a pace mismatch (0.35 s short); live allows 1.5 s
+    const done = C.runChecks(R.normalizeRead({ ...live, live_screen: false }), { today: TODAY, priorTotals: [] });
+    assert.strictEqual(done.status, 'hold');
+  });
+
   test('photo: clock parsing', () => {
     assert.strictEqual(R.parseClock('2:19.6'), 139.6);
     assert.strictEqual(R.parseClock('1:02:03.4'), 3723.4);
