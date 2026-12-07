@@ -297,6 +297,21 @@ flow('log activity: a run starts as Practice on a day with a planned run (David,
   }
 });
 
+flow('log activity: any activity starts as Practice on a day with an Open piece (Sophia, 2026-12-07)', async ({ browser, server }) => {
+  for (const w of [390, 1280]) {
+    const page = await newPage(browser, w);
+    await page.route('**/api/week', (r) => r.fulfill({ json: { days: [{ day: new Date().toLocaleDateString('en-CA'), sessions: [{ pieces: [{ label: 'Open: 75:00 of any activity (counted at activity multipliers)' }] }] }] } }));
+    await signInAthlete(page, server.url, server.athlete, '#/logrun');
+    const pressed = () => page.getAttribute('#lm-type button[aria-pressed=true]', 'data-type');
+    await page.waitForFunction(() => document.querySelector('#lm-type button[aria-pressed=true]')?.dataset.type === 'practice');
+    await page.selectOption('[data-f=activity]', 'Bike');
+    assert.equal(await pressed(), 'practice', 'a ride counts on an Open day');
+    await page.selectOption('[data-f=date]', { index: 1 });
+    assert.equal(await pressed(), 'oyo', 'yesterday had no Open piece here');
+    await page.context().close();
+  }
+});
+
 flow('log activity: Other needs a description, distance is optional (David, 2026-11-25)', async ({ browser, server }) => {
   for (const [w, tag] of [[390, 'phone'], [1280, 'desktop']]) {
     const page = await newPage(browser, w);
