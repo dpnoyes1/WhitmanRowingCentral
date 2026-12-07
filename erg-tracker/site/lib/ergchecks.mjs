@@ -205,10 +205,6 @@ export function runChecks(input, ctx) {
     }
   }
 
-  if (read.live) {
-    issues.push(issue('live_screen', 'flag', '', `Photo of a workout in progress: saved the elapsed time and meters shown (${formatClock(read.totalTimeS)}, ${read.totalMeters} m), not the finished workout`, true));
-  }
-
   // Pace: time must match meters at the average split.
   if (read.machine && read.avgSplitS) {
     const d = splitUnit(read.machine);
