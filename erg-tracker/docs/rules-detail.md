@@ -58,3 +58,4 @@ Roster, Entries, Intervals, Benchmarks, Weights, Practices, Settings, Change log
 ## Out of scope by decision
 
 Wellness check-ins, menstrual tracking, visible weight anywhere, XBoat, excused/unexcused attendance, RPE questions (stored RPE stays), Strava/Apple Health sync, a multi-row Log activity form.
+- **Single 1:00 = 1' test, no question** (David, 2026-12-08): one RowErg piece of exactly 1:00 saves as a 1' test (Benchmarks row, Anaerobic) with no "Was this a test?" and no "test" in the title, from an ErgBot photo and from the Logbook sync (Logbook confirms it at once, coach note "assumed 1' test"). Warm up / cool down in a Logbook title still blocks it; 2k and 20' are unchanged.

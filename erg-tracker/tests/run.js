@@ -2357,13 +2357,16 @@ test("1' test: Config, Form answers, Logbook shape, site and /log detection", ()
   const spec = g.BENCHMARK_TESTS["1' (1 min)"];
   assert.deepStrictEqual([spec.key, spec.score, spec.seconds, spec.zone], ['1min', 'meters', 60, 'Anaerobic']);
   assert.ok(g.feedTestKeys_().includes('1min'));
-  // Logbook: a lone 1:00 rower piece is dropped as a tiny result unless "test" is in the title
+  // Logbook: a lone 1:00 rower piece is a 1' test whatever its title (David, 2026-12-08); warm up / cool down in the title never is
   const piece = [{ timeS: 60, distanceM: 330 }];
   assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: '1 min test' }, piece), false);
-  assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: 'Just Row' }, piece), true);
+  assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: 'Just Row' }, piece), false, 'a lone 1:00 is a test with no title');
+  assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: 'Just Row' }, [{ timeS: 90, distanceM: 400 }]), true, 'only exactly 1:00 is assumed');
   assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: '1 min Warm Up test' }, piece), true, 'warm-up is never a test');
   assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min test', timeS: 60, distanceM: 330, intervals: [] }), true);
-  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min', timeS: 60, distanceM: 330, intervals: [] }), false);
+  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min', timeS: 60, distanceM: 330, intervals: [] }), true, 'no title needed');
+  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: 'Cool down', timeS: 60, distanceM: 330, intervals: [] }), false);
+  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min', timeS: 60, distanceM: 330, intervals: [{}, {}] }), false, 'one piece only');
   const entry = { Activity: 'Erg (RowErg)' };
   assert.strictEqual(g.logbookBenchmarkShape(entry, [{ 'Work m': 330, 'Work s': 60 }]), '1min');
   assert.strictEqual(g.logbookBenchmarkShape(entry, [{ 'Work m': 330, 'Work s': 70 }]), '');

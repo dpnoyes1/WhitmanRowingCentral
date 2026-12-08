@@ -116,7 +116,8 @@ export function titleSaysTest(title) {
  * A single RowErg piece of exactly 2000 m, 20:00 or 1:00 might be a benchmark
  * test (David, 2026-11-03). Returns '2000m', '20min', '1min' or '' (BikeErg never counts).
  * The title is not used: a photo title never says "test" (David, 2026-12-05). A 2000 m or 1:00 piece is always asked
- * about; a 20:00 piece is asked unless the day's plan has a steady 20:00 (the Sheet decides, 'ask_test').
+ * about; a 20:00 piece is asked unless the day's plan has a steady 20:00 (the Sheet decides, 'ask_test'). A 1:00 piece is
+ * not asked: it is a 1' test (David, 2026-12-08).
  */
 export function benchmarkShape(machine, pieces) {
   if (machine !== 'RowErg' || !pieces || pieces.length !== 1) return '';
@@ -126,8 +127,8 @@ export function benchmarkShape(machine, pieces) {
   if (Number(p.timeS) === 60) return '1min';
   return '';
 }
-/** The card fields for a test-shaped piece: 2000 m and 1:00 ask now; 20:00 asks only if the Sheet says so when it saves. */
-const askFields = (shape) => (shape === '20min' ? { ask: null, plan20: true } : { ask: shape });
+/** The card fields for a test-shaped piece: 2000 m asks now; 20:00 asks only if the Sheet says so when it saves; a single 1:00 is a 1' test with no question (David, 2026-12-08). */
+const askFields = (shape) => (shape === '20min' ? { ask: null, plan20: true } : shape === '1min' ? { ask: null, benchmark: '1min' } : { ask: shape });
 const TEST_NAME = { '2000m': '2k', '20min': "20'", '1min': "1'" };
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -158,7 +159,7 @@ function nextBlocks(card, token) {
     const text = `${cardIntro(card)}\nThis is exactly ${card.ask === '2000m' ? '2000 m' : card.ask === '1min' ? '1:00' : '20:00'}. Was it a ${TEST_NAME[card.ask]} test? A test counts toward the best ${TEST_NAME[card.ask]}, stars and the boards. Tapping Yes or No saves it.`;
     return { text, blocks: askBlocks(text, token) };
   }
-  const text = `${cardIntro(card)}\nTap Save to log it.`;
+  const text = `${cardIntro(card)}\n${card.benchmark === '1min' ? "Exactly 1:00, so it saves as a 1' test.\n" : ''}Tap Save to log it.`;
   return { text, blocks: cardBlocks(text, token) };
 }
 
@@ -463,7 +464,7 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
     return { status: 'card', athlete: who.athlete, asked: 'date' };
   }
   const next = nextBlocks(card, token);
-  if ((forTeammate || picked) && !shape) {   // her tap on "Yes, <name>" or the picked name was the one click: save now (David, 2026-12-02)
+  if ((forTeammate || picked) && (!shape || shape === '1min')) {   // her tap on "Yes, <name>" or the picked name was the one click: save now (David, 2026-12-02)
     const out = await saveNow(card, token);
     return { ...out, athlete: who.athlete };
   }
