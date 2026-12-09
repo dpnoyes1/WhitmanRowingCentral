@@ -1069,6 +1069,11 @@ test('matching several workouts (David, 2026-11-21): total-row saves, poor guess
   assert.strictEqual(f.length, 1);
   assert.deepStrictEqual(f[0].entryIds, ['E1']);
   assert.ok(!/Not logged/.test(f[0].flag), f[0].flag);
+  // Dec 9: a clean 6 x 0:30 plus a stray 3:33 row on a sprint-only day was "7 intervals logged, plan has 6". The clean entry settles it.
+  const solo = { schedule: [row('YS', 1)], workouts: W, benchmarks: [], settings: s };
+  const soloFlags = (entries, ivs) => JSON.parse(JSON.stringify(g.pendingPlanFlags(entries, ivs, { A901: 'Varsity' }, solo, new Date(2026, 10, 21, 9), [])));
+  assert.deepStrictEqual(soloFlags([entry('ES', '2026-11-20 16:56'), entry('EX', '2026-11-20 16:32')], [...six, iv('EX', 1, 213.8, 792)]), [], 'a stray piece beside an exact workout is not flagged');
+  assert.strictEqual(soloFlags([entry('EX', '2026-11-20 16:32'), entry('EY', '2026-11-20 16:40')], [iv('EX', 1, 213.8, 792), iv('EY', 1, 100, 400)]).length, 1, 'no exact entry: still judged together');
   // Ties go in the order done: a 15:00 warm-up and a 15:00 cool-down, two 15:00 rows.
   const same = [row('YW', 1), row('YS', 2), row('YC15', 3)];
   const first = entry('EA', '2026-11-20 16:00'), second = entry('EB', '2026-11-20 16:56');

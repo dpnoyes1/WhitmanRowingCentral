@@ -166,6 +166,14 @@ function planJudgeWorkout_(g, w, inp, todayKey, nowMs, settled) {
   if (!openItems.length) return;
   // The same workout logged by two routes (a Logbook result and an ErgBot photo) counts once (David, 2026-12-02).
   var counted = planDedupeItems_(items);
+  // One entry that alone is the planned workout settles it. A stray short piece the plan has no place for (Dec 9: a 3:33
+  // row next to a clean 6 x 0:30 read "7 intervals logged, plan has 6") still counts as minutes but is not judged against it.
+  if (counted.length > 1) {
+    var whole = counted.filter(function (x) {
+      return checkAgainstPlan(x.ivs, w.best.pieces, {}, inp.settings, x.e.Activity).matches;
+    })[0];
+    if (whole) counted = [whole];
+  }
   var pooled = [], n = 0;
   counted.forEach(function (x) {
     x.ivs.slice().sort(function (a, b) { return Number(a['Interval #']) - Number(b['Interval #']); }).forEach(function (iv) {
