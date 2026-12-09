@@ -973,6 +973,9 @@ test('plan flags: only recent Full entries short of plan, once, until a coach de
   assert.ok(new RegExp('^' + short.length + ' of ' + all.length + ' pieces done$').test(hit[0].flag) && hit[0].entryId === full['Entry ID'], hit[0].flag);
   assert.deepStrictEqual(Array.from(hit[0].entryIds), [full['Entry ID']]);
   assert.strictEqual(pending(full, short, [full['Entry ID']]).length, 0, 'posted once');
+  // After a save, only the saved entry's own day is posted (Dec 9: a Tuesday save posted Monday's alert).
+  const items = [{ day: '2026-10-20', entryIds: ['A'] }, { day: '2026-10-21', entryIds: ['B'] }];
+  assert.deepStrictEqual(Array.from(g.planItemsForSavedDay_(items, { Date: new Date(2026, 9, 21) })).map(i => i.day), ['2026-10-21'], 'save judges its own day only');
   assert.strictEqual(pending(Object.assign({}, full, { 'Review status': 'Reviewed, Full' }), short).length, 0, 'decided');
   assert.strictEqual(pending(Object.assign({}, full, { Status: 'Modified' }), short).length, 0, 'already Modified');
   assert.strictEqual(pending(Object.assign({}, full, { Date: new Date(2026, 9, 10) }), short).length, 0, 'too old');
