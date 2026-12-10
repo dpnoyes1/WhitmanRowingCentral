@@ -1126,8 +1126,9 @@ async function loadStravaCard(id, own) {
     ${connected
       ? `<p>${who} <button class="linkish small" id="strava-off">Disconnect</button></p>`
       : own
-        ? '<p><a class="btn" href="/api/strava/connect">Connect Strava</a></p>'
+        ? '<p><a class="strava-btn" href="/api/strava/connect"><img src="/icons/strava-connect.svg" alt="Connect with Strava" width="237" height="48"></a></p>'
         : '<p class="muted small">In the pilot, not connected.</p>'}
+    <p class="strava-credit"><img src="/icons/strava-powered-by.svg" alt="Powered by Strava" width="160" height="16"></p>
   </div>`;
   const off = document.getElementById('strava-off');
   if (off) {
