@@ -12,7 +12,9 @@ export function displayNames(athletes) {
     const full = clean(a.name);
     const bits = full.split(' ');
     const first = bits[0] || '';
-    const last = bits.length > 1 ? bits[bits.length - 1] : '';
+    // Everything after the first name is the last name, so the initial is the first letter
+    // of the word right after it ("Olivia St. Pierre" -> S, "Fiona Mendenhall Koon" -> M).
+    const last = bits.length > 1 ? bits[1] : '';
     return { full, first, initial: last ? last[0].toUpperCase() : '', active: a.active !== false };
   }).filter((p) => p.full);
   // Only active athletes count toward a clash (David, 2026-11-17: an inactive Nell must not

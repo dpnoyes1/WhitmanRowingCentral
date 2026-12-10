@@ -48,7 +48,7 @@ async function saveAllNames() {
 function short(a) {
   const parts = a.name.trim().split(/\s+/), first = parts[0];
   const clash = R.some((o) => o.id !== a.id && o.name.trim().split(/\s+/)[0].toLowerCase() === first.toLowerCase());
-  return clash && parts.length > 1 ? `${first} ${parts[parts.length - 1][0]}.` : first;
+  return clash && parts.length > 1 ? `${first} ${parts[1][0].toUpperCase()}.` : first;
 }
 
 // Presets only fill in the priority numbers; every number can be typed over afterwards.
