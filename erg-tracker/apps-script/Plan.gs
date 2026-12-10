@@ -568,7 +568,7 @@ function rowEquivalentIntervals(intervals, activity) {
  * baseWatts: { '2k': w, "20'": w } season bests (missing = no target check).
  * Returns { matches, reason, hit, logged, planned, intervals: [{ n, watts, status }] } where
  * status is 'in' | 'below' | 'above' | '' (no target). hit is null when no
- * piece had a target. Computed at display, never stored.
+ * piece had a target; 'above' (faster than the range) counts as a hit. Computed at display, never stored.
  */
 function checkAgainstPlan(intervals, pieces, baseWatts, settings, activity) {
   // An open workout has no shape to match: whatever was logged fits. The day's total is judged in PlanFlags.gs.
@@ -617,7 +617,7 @@ function checkAgainstPlan(intervals, pieces, baseWatts, settings, activity) {
         var lo = t.range ? t.lowW : t.lowW * (1 - tol);
         var hi = t.range ? t.highW : t.highW * (1 + tol);
         row.status = watts < lo ? 'below' : watts > hi ? 'above' : 'in';
-        if (row.status !== 'in') allIn = false;
+        if (row.status === 'below') allIn = false;   // over the range beats the target: still a hit (David, 2026-12-10)
       }
     }
     out.intervals.push(row);

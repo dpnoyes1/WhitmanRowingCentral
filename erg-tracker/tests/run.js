@@ -558,6 +558,10 @@ test('plan check: make-up uses missed date, interval match and target hit', () =
   assert.strictEqual(c.matches, true);
   assert.strictEqual(c.intervals.map(x => x.status).join(), 'in,in,below');
   assert.strictEqual(c.hit, false);
+  // Faster than the range ('above') beats the target: green, still a hit (David, 2026-12-10)
+  c = g.checkAgainstPlan([iv(1, 1200, metersAt(136)), iv(2, 1200, metersAt(139)), iv(3, 1200, metersAt(125))], pieces, { '2k': 202.546 }, s);
+  assert.strictEqual(c.intervals.map(x => x.status).join(), 'in,in,above');
+  assert.strictEqual(c.hit, true, 'over target is not off target');
   c = g.checkAgainstPlan([iv(1, 1200, metersAt(132)), iv(2, 1200, metersAt(132))], pieces, {}, s);
   assert.strictEqual(c.matches, false);
   assert.match(c.reason, /^2 of 3 pieces done$/);
