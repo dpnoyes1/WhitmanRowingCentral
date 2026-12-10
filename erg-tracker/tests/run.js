@@ -520,6 +520,10 @@ test('week plan: published filter, squads, missing-benchmark flag', () => {
   const two = pub.sessions[0].athletes.find(a => a.athleteId === 'A902');
   assert.strictEqual(two.targets[0].text, '', 'no benchmark, no target');
   assert.strictEqual(pub.flags.map(f => f.athleteId).join(), 'A902');
+  // The coach view shows the percent and the test it is based on (David, 2026-12-10).
+  assert.ok(pub.sessions[0].pieces.every(p => p.pct === '' || /^\d+(-\d+)?% of (2k|20')$/.test(p.pct)), 'pct text shape: ' + JSON.stringify(pub.sessions[0].pieces.map(p => p.pct)));
+  const custom = g.pieceTargetPctText_({ activity: 'Erg (RowErg)', zone: '2k Threshold', base: '2k', lowPct: 95, highPct: 100 }, planSettings());
+  assert.strictEqual(custom, '95-100% of 2k');
   // A custom goal pace is everyone's target, even a rower with no 2k or 20' (no "no benchmark" flag for it).
   const goalWk = g.workoutBuildRows_('WGOAL', { name: '2k test', pieces: [{ workType: 'Distance', work: '2000', pace: '1:45.0' }] }).rows;
   const goalPlan = g.buildWeekPlan({ ...inputs, workouts: inputs.workouts.concat(goalWk), schedule: [{ Date: D(2026, 11, 3), Squad: 'All', Session: 'Practice', 'Workout ID': 'WGOAL', Published: true }], weekStart: D(2026, 11, 2), publishedOnly: true });

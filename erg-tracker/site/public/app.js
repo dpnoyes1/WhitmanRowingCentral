@@ -952,13 +952,19 @@ function resultPills(r) {
  * one) and, once she's logged it, her splits against it. Coaches viewing the
  * whole team get everyone's results in a fold-out.
  */
+/** "Target: 95-100% of 2k" under the workout title: the percent and the test the splits come from (David, 2026-12-10). Distinct values joined. */
+function pctLine(s) {
+  const u = [...new Set(s.pieces.map((p) => p.pct).filter(Boolean))];
+  return u.length ? `<p class="muted small pct-line">Target: ${esc(u.join(' · '))}</p>` : '';
+}
+
 function sessionBlock(s, withTargets, today = '') {
   const r = s.result;
   const status = r ? `<div class="result-line">${resultPills(r)}${r.matches ? '' : ` <span class="muted small">${esc(r.reason)}</span>`}</div>`
     : s.missed ? `<div class="result-line"><span class="pill${s.notDone ? ' warn' : ''}">${s.notDone ? 'Not done' : 'Not logged'}</span></div>` : '';
   return `<div class="session"><div class="session-head"><b>${esc(s.workout)}</b>
       ${/^(varsity|novice)$/i.test(s.squad) ? `<span class="pill">${esc(s.squad)}</span>` : ''}${s.session !== 'Practice' ? ` <span class="pill">${esc(s.session)}</span>` : ''}</div>
-    ${s.notes ? `<p class="muted small">${esc(s.notes)}</p>` : ''}${status}
+    ${s.notes ? `<p class="muted small">${esc(s.notes)}</p>` : ''}${pctLine(s)}${status}
     <table class="pieces">${r ? '<tr><th></th>' + (withTargets ? '<th class="r">Target</th>' : '') + '<th class="r">Logged</th></tr>' : ''}
       ${s.pieces.map((p, i) => `<tr><td>${esc(p.label)}${p.notes ? `<div class="muted small">${esc(p.notes)}</div>` : ''}</td>
       ${withTargets ? `<td class="r target">${p.target ? fmtTarget(p.target) : '<span class="muted">–</span>'}</td>` : ''}
