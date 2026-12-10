@@ -3653,6 +3653,12 @@ test('display names: inactive athletes do not lengthen an active name (Nell Test
   assert.strictEqual(m.get('Ann Lowe'), 'Ann Lowe');
   const two = displayNames([{ name: 'Nell Testo', active: true }, { name: 'Nell Kim', active: true }]);
   assert.strictEqual(two.get('Nell Testo'), 'Nell T.');
+  // Multi-word last names: the initial comes from the first word after the first name (Olivia St. Pierre -> "Olivia S.").
+  const multi = displayNames([{ name: 'Olivia St. Pierre', active: true }, { name: 'Olivia Grant', active: true },
+    { name: 'Fiona Mendenhall Koon', active: true }, { name: 'Fiona Kim', active: true }]);
+  assert.strictEqual(multi.get('Olivia St. Pierre'), 'Olivia S.');
+  assert.strictEqual(multi.get('Olivia Grant'), 'Olivia G.');
+  assert.strictEqual(multi.get('Fiona Mendenhall Koon'), 'Fiona M.');
 });
 
 test('run photo check (built, switched off): reading and comparing a run screen', async () => {
