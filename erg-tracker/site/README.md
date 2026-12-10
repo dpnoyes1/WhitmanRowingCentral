@@ -43,7 +43,7 @@ The feed never sends weight, birthday dates, coach notes, Slack IDs or Roster no
 | `ERGBOT_FREE_ANSWERS` | Optional. `off` stops written answers (step 2) for coaches; on by default. |
 | `ERGBOT_FREE_MODEL` | Optional. The model that writes those answers. Default `claude-sonnet-5-5`. |
 | `CONCEPT2_TOKEN_KEY` | 64 random hex characters (`openssl rand -hex 32`). Encrypts the athletes' stored Logbook tokens; changing it disconnects everyone. Mark as secret. |
-| `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` | Strava API app (strava.com/settings/api; callback domain `whitmanrowingcentral.netlify.app`). Read-only scope `activity:read`. Mark the secret as secret. |
+| `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` | Strava API app (strava.com/settings/api; callback domain `whitmanrowingcentral.netlify.app`). Read-only scope `activity:read`. The site uses Strava's official Connect with Strava button and Powered by Strava logo (site/public/icons/strava-*.svg); keep them unaltered (developers.strava.com/guidelines). Mark the secret as secret. |
 | `STRAVA_TOKEN_KEY` | 64 random hex characters. Encrypts stored Strava tokens; changing it disconnects everyone. Mark as secret. |
 | `STRAVA_VERIFY_TOKEN` | Any random text; Strava sends it back when the webhook subscription is created. |
 | `STRAVA_SUBSCRIPTION_ID` | Optional. The id Strava returns for the subscription; events from any other subscription are ignored. |

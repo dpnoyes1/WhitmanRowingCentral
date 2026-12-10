@@ -1053,3 +1053,8 @@ th.wtd[data-tip] { text-decoration: underline dotted; text-underline-offset: 3px
 .screen-row td { padding-top: 0; border-top: 0; }
 .screen-toggle { background: none; border: 0; padding: 6px 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
 .screen-box { padding: 4px 0 10px; }
+/* Strava brand rules: official 48px-high Connect button, unaltered; Powered by Strava logo kept small and apart from the heading. */
+.strava-btn{display:inline-block;line-height:0}
+.strava-btn img{display:block;height:48px;width:auto;max-width:100%}
+.strava-credit{margin:12px 0 0;line-height:0}
+.strava-credit img{display:block;height:16px;width:auto;max-width:100%}
