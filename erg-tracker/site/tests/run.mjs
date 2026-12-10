@@ -773,7 +773,18 @@ test('api: 401 without a session, team and athlete with one', async () => {
   const mate = starsView(feed, TODAY).rowers.find((r) => r.stars !== null && r.id !== tested.id);
   res = await handle(new Request('https://x/api/athlete/' + mate.id, { headers: { cookie: her } }), env, deps);
   const mateText = await res.text();
-  assert.ok(!/gmsPct|nextStar/.test(mateText) && JSON.parse(mateText).coach === false);
+  assert.ok(!/gmsPct|nextStar|stars/.test(mateText) && JSON.parse(mateText).coach === false);
+  // Stars (David, 2026-12-10): an athlete sees only her own on team and board lists; coaches see all.
+  const teamHer = await (await handle(new Request('https://x/api/team', { headers: { cookie: her } }), env, deps)).json();
+  assert.ok(teamHer.athletes.every((a) => (a.id === tested.id ? true : a.stars === null)), 'team list hides teammates\' stars');
+  assert.strictEqual(teamHer.athletes.find((a) => a.id === tested.id).stars, tested.stars, 'her own stars stay');
+  const teamCoach = await (await handle(new Request('https://x/api/team', { headers: { cookie } }), env, deps)).json();
+  assert.ok(teamCoach.athletes.some((a) => a.id !== tested.id && a.stars !== null), 'coaches see everyone\'s stars');
+  const boardsHer = await (await handle(new Request('https://x/api/leaderboards', { headers: { cookie: her } }), env, deps)).json();
+  const boardRows = boardsHer.tests.flatMap((t) => [t.season, t.allTime, t.freshman.season, t.freshman.allTime, t.varsity.season, t.varsity.allTime]).flat();
+  assert.ok(boardRows.length > 0 && boardRows.every((r) => r.id === tested.id || r.stars === null), 'boards hide teammates\' stars');
+  const boardsCoach = await (await handle(new Request('https://x/api/leaderboards', { headers: { cookie } }), env, deps)).json();
+  assert.ok(boardsCoach.tests.flatMap((t) => [t.season, t.allTime]).flat().some((r) => r.id !== tested.id && r.stars !== null), 'coaches see board stars');
   // Pacing (splits) goes to the athlete herself and coaches; a teammate gets none.
   const mateBody = JSON.parse(mateText);
   assert.deepStrictEqual(mateBody.pacing, []);
