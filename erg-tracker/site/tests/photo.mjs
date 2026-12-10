@@ -205,6 +205,21 @@ export default function photoTests(test) {
     assert.strictEqual(C.parseTitle('Row'), null);
   });
 
+  test('photo: 6x:30 with one row showing is split evenly over six pieces', () => {
+    const rd = read({ title: '6x:30/3:00r Row', total: { time: '3:00.0', meters: 707, avg_split: '2:07.2', avg_rate: null }, meters_column: 'none',
+      pieces: [piece(':30.0', 110, '2:16.3', null)] });
+    const ps = entryPieces(rd);
+    assert.strictEqual(ps.length, 6);
+    assert.ok(ps.every((x) => x.timeS === 30));
+    assert.strictEqual(ps.reduce((a, x) => a + x.meters, 0), 707);
+    assert.strictEqual(ps[5].restS, 0);
+    assert.strictEqual(ps[0].restS, 180);
+    assert.ok(/split evenly over 6/.test(titleNote(rd)));
+    // all rows showing: untouched; total not 6 x 0:30: untouched
+    assert.strictEqual(entryPieces(read({ title: '6x:30/3:00r', total: { time: '3:00.0', meters: 870, avg_split: '1:43.4', avg_rate: 38 }, meters_column: 'per_piece', pieces: [145, 145, 145, 145, 145, 145].map((m) => piece(':30.0', m, '1:43.4', 38)) })).length, 6);
+    assert.strictEqual(entryPieces(read({ title: '6x:30/3:00r', total: { time: '1:00.0', meters: 300, avg_split: '1:40.0', avg_rate: 38 }, meters_column: 'none', pieces: [piece(':30.0', 150, '1:40.0', 38)] })).length, 1);
+  });
+
   test('photo: titles', () => {
     assert.deepStrictEqual(C.parseTitle('2000m'), { kind: 'single', by: 'distance', value: 2000 });
     assert.deepStrictEqual(C.parseTitle('20:00'), { kind: 'single', by: 'time', value: 1200 });

@@ -57,7 +57,26 @@ const meters = (n) => `${n} m`;
  * What goes in the entry: one piece of totals for a single piece, the pieces for an interval workout
  * (from the title, or from the rows when the title can't be read but the screen shows rest; screenShape).
  */
+/**
+ * A title of N x T whose screen shows fewer than N rows (an app screenshot with the interval table collapsed) but whose
+ * total is N x T: the total is spread evenly over N pieces (David, 2026-12-10). Else null.
+ */
+export function evenSplit(read) {
+  const shape = screenShape(read);
+  if (shape.from !== 'title' || shape.kind !== 'intervals' || shape.by !== 'time' || !(shape.reps > 1)) return null;
+  if ((read.pieces || []).length >= shape.reps || read.totalTimeS == null || read.totalMeters == null) return null;
+  if (Math.abs(read.totalTimeS - shape.reps * shape.value) > 0.1 * shape.reps + 0.3) return null;
+  const base = Math.floor(read.totalMeters / shape.reps);
+  const extra = read.totalMeters - base * shape.reps;
+  return Array.from({ length: shape.reps }, (_, i) => ({
+    timeS: shape.value, meters: base + (i < extra ? 1 : 0), rate: read.avgRate,
+    restS: i < shape.reps - 1 ? shape.restS : 0
+  }));
+}
+
 export function entryPieces(read) {
+  const even = evenSplit(read);
+  if (even) return even;
   const shape = screenShape(read);
   if (shape.kind === 'intervals' && read.pieces.length) {
     return read.pieces.map((p, i) => ({
@@ -72,6 +91,7 @@ export function entryPieces(read) {
 
 /** The coach note for a title ErgBot can't read (David, 2026-11-21), so a new screen format is seen the first time. '' when the title is fine. */
 export function titleNote(read) {
+  if (evenSplit(read)) return `Only part of the interval rows showed: the total was split evenly over ${screenShape(read).reps} pieces (estimated).`;
   if (!titleNotUnderstood(read.title)) return '';
   const shape = screenShape(read);
   return `Title "${String(read.title).trim().slice(0, 40)}" not understood` + (shape.from === 'rows' ? `; saved as ${read.pieces.length} intervals from the rows` : '');
@@ -336,7 +356,7 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
       }
       if (status !== 'clean') { await say(`:warning: ${label ? label + ': ' : ''}I can't save this one yet.\n${problemText(issues)}`); return { out: { status } }; }
       // Split rows that don't add up (a scrolled list, say): the total row is what counts, so save that and tell the coach.
-      const unsure = issues.some((i) => i.code === 'splits_sum' || i.code === 'meters_sum' || i.code === 'pieces_missing');
+      const unsure = !evenSplit(read) && issues.some((i) => i.code === 'splits_sum' || i.code === 'meters_sum' || i.code === 'pieces_missing');
       const pieces = unsure ? [{ timeS: read.totalTimeS, meters: read.totalMeters, rate: read.avgRate, restS: 0 }] : entryPieces(read);
       if (pieces.length > MAX_PIECES) { await warn(`That screen has more than ${MAX_PIECES} pieces. Please ask your coach.`); return { out: { status: 'too_many' } }; }
       // The entry takes the date on the screen (David, 2026-11-07). Over 2 weeks from today, or one that can't be read, is asked about.
