@@ -520,6 +520,10 @@ test('week plan: published filter, squads, missing-benchmark flag', () => {
   const two = pub.sessions[0].athletes.find(a => a.athleteId === 'A902');
   assert.strictEqual(two.targets[0].text, '', 'no benchmark, no target');
   assert.strictEqual(pub.flags.map(f => f.athleteId).join(), 'A902');
+  // The coach view shows the percent and the test it is based on (David, 2026-12-10).
+  assert.ok(pub.sessions[0].pieces.every(p => p.pct === '' || /^\d+(-\d+)?% of (2k|20')$/.test(p.pct)), 'pct text shape: ' + JSON.stringify(pub.sessions[0].pieces.map(p => p.pct)));
+  const custom = g.pieceTargetPctText_({ activity: 'Erg (RowErg)', zone: '2k Threshold', base: '2k', lowPct: 95, highPct: 100 }, planSettings());
+  assert.strictEqual(custom, '95-100% of 2k');
   // A custom goal pace is everyone's target, even a rower with no 2k or 20' (no "no benchmark" flag for it).
   const goalWk = g.workoutBuildRows_('WGOAL', { name: '2k test', pieces: [{ workType: 'Distance', work: '2000', pace: '1:45.0' }] }).rows;
   const goalPlan = g.buildWeekPlan({ ...inputs, workouts: inputs.workouts.concat(goalWk), schedule: [{ Date: D(2026, 11, 3), Squad: 'All', Session: 'Practice', 'Workout ID': 'WGOAL', Published: true }], weekStart: D(2026, 11, 2), publishedOnly: true });
@@ -554,6 +558,10 @@ test('plan check: make-up uses missed date, interval match and target hit', () =
   assert.strictEqual(c.matches, true);
   assert.strictEqual(c.intervals.map(x => x.status).join(), 'in,in,below');
   assert.strictEqual(c.hit, false);
+  // Faster than the range ('above') beats the target: green, still a hit (David, 2026-12-10)
+  c = g.checkAgainstPlan([iv(1, 1200, metersAt(136)), iv(2, 1200, metersAt(139)), iv(3, 1200, metersAt(125))], pieces, { '2k': 202.546 }, s);
+  assert.strictEqual(c.intervals.map(x => x.status).join(), 'in,in,above');
+  assert.strictEqual(c.hit, true, 'over target is not off target');
   c = g.checkAgainstPlan([iv(1, 1200, metersAt(132)), iv(2, 1200, metersAt(132))], pieces, {}, s);
   assert.strictEqual(c.matches, false);
   assert.match(c.reason, /^2 of 3 pieces done$/);
@@ -973,6 +981,9 @@ test('plan flags: only recent Full entries short of plan, once, until a coach de
   assert.ok(new RegExp('^' + short.length + ' of ' + all.length + ' pieces done$').test(hit[0].flag) && hit[0].entryId === full['Entry ID'], hit[0].flag);
   assert.deepStrictEqual(Array.from(hit[0].entryIds), [full['Entry ID']]);
   assert.strictEqual(pending(full, short, [full['Entry ID']]).length, 0, 'posted once');
+  // After a save, only the saved entry's own day is posted (Dec 9: a Tuesday save posted Monday's alert).
+  const items = [{ day: '2026-10-20', entryIds: ['A'] }, { day: '2026-10-21', entryIds: ['B'] }];
+  assert.deepStrictEqual(Array.from(g.planItemsForSavedDay_(items, { Date: new Date(2026, 9, 21) })).map(i => i.day), ['2026-10-21'], 'save judges its own day only');
   assert.strictEqual(pending(Object.assign({}, full, { 'Review status': 'Reviewed, Full' }), short).length, 0, 'decided');
   assert.strictEqual(pending(Object.assign({}, full, { Status: 'Modified' }), short).length, 0, 'already Modified');
   assert.strictEqual(pending(Object.assign({}, full, { Date: new Date(2026, 9, 10) }), short).length, 0, 'too old');
@@ -1069,6 +1080,11 @@ test('matching several workouts (David, 2026-11-21): total-row saves, poor guess
   assert.strictEqual(f.length, 1);
   assert.deepStrictEqual(f[0].entryIds, ['E1']);
   assert.ok(!/Not logged/.test(f[0].flag), f[0].flag);
+  // Dec 9: a clean 6 x 0:30 plus a stray 3:33 row on a sprint-only day was "7 intervals logged, plan has 6". The clean entry settles it.
+  const solo = { schedule: [row('YS', 1)], workouts: W, benchmarks: [], settings: s };
+  const soloFlags = (entries, ivs) => JSON.parse(JSON.stringify(g.pendingPlanFlags(entries, ivs, { A901: 'Varsity' }, solo, new Date(2026, 10, 21, 9), [])));
+  assert.deepStrictEqual(soloFlags([entry('ES', '2026-11-20 16:56'), entry('EX', '2026-11-20 16:32')], [...six, iv('EX', 1, 213.8, 792)]), [], 'a stray piece beside an exact workout is not flagged');
+  assert.strictEqual(soloFlags([entry('EX', '2026-11-20 16:32'), entry('EY', '2026-11-20 16:40')], [iv('EX', 1, 213.8, 792), iv('EY', 1, 100, 400)]).length, 1, 'no exact entry: still judged together');
   // Ties go in the order done: a 15:00 warm-up and a 15:00 cool-down, two 15:00 rows.
   const same = [row('YW', 1), row('YS', 2), row('YC15', 3)];
   const first = entry('EA', '2026-11-20 16:00'), second = entry('EB', '2026-11-20 16:56');
@@ -2357,13 +2373,16 @@ test("1' test: Config, Form answers, Logbook shape, site and /log detection", ()
   const spec = g.BENCHMARK_TESTS["1' (1 min)"];
   assert.deepStrictEqual([spec.key, spec.score, spec.seconds, spec.zone], ['1min', 'meters', 60, 'Anaerobic']);
   assert.ok(g.feedTestKeys_().includes('1min'));
-  // Logbook: a lone 1:00 rower piece is dropped as a tiny result unless "test" is in the title
+  // Logbook: a lone 1:00 rower piece is a 1' test whatever its title (David, 2026-12-08); warm up / cool down in the title never is
   const piece = [{ timeS: 60, distanceM: 330 }];
   assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: '1 min test' }, piece), false);
-  assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: 'Just Row' }, piece), true);
+  assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: 'Just Row' }, piece), false, 'a lone 1:00 is a test with no title');
+  assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: 'Just Row' }, [{ timeS: 90, distanceM: 400 }]), true, 'only exactly 1:00 is assumed');
   assert.strictEqual(g.logbookTinyResult_({ machine: 'rower', name: '1 min Warm Up test' }, piece), true, 'warm-up is never a test');
   assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min test', timeS: 60, distanceM: 330, intervals: [] }), true);
-  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min', timeS: 60, distanceM: 330, intervals: [] }), false);
+  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min', timeS: 60, distanceM: 330, intervals: [] }), true, 'no title needed');
+  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: 'Cool down', timeS: 60, distanceM: 330, intervals: [] }), false);
+  assert.strictEqual(g.isBenchmarkShape_({ machine: 'rower', name: '1 min', timeS: 60, distanceM: 330, intervals: [{}, {}] }), false, 'one piece only');
   const entry = { Activity: 'Erg (RowErg)' };
   assert.strictEqual(g.logbookBenchmarkShape(entry, [{ 'Work m': 330, 'Work s': 60 }]), '1min');
   assert.strictEqual(g.logbookBenchmarkShape(entry, [{ 'Work m': 330, 'Work s': 70 }]), '');

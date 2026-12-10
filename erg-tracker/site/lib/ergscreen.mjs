@@ -15,6 +15,7 @@ export const PROMPT = `You read a photo of a Concept2 PM3, PM4 or PM5 monitor (a
 
 Rules:
 - Copy numbers exactly as shown, as text. Do not round, convert or fix them.
+- LIVE SCREEN: a photo of the live display, with no result list (a big elapsed clock, a big live pace, a meters box, "ave /500m" or "ave /1000m", "projected m"). Set "live_screen" true. Treat it as the final result of the workout (the athlete sent it as done), and fill "total" from it: "time" is the elapsed clock, "meters" the distance box, "avg_split" the "ave" pace (NOT the big live pace), "avg_rate" null. "pieces" is []. "projected m" is a forecast: never use it. A BikeErg live screen prints "rpm" and "/1000m". Otherwise set "live_screen" false.
 - "total" is the summary row above the line, with the WORKING time (rest is never in it) and the total work meters. On an interval screen the header "Total Time" includes rest: never use it for "total". Heart rate, stroke rate on the big live display and the large live pace are a single instant: ignore them.
 - "title" is the workout name printed under the screen's own heading (for example "20:00", "2000m" or "4x500m/2:00r"). The words "View Detail" at the top of the screen are the screen heading, never the title. If no workout name is printed, use "".
 - "split_label" is the unit printed next to the split column: "/500m" or "/1000m". A BikeErg screen shows "/1000m" with an "rpm" column; a rower shows "/500m" with "s/m". Read the label digit by digit: "/1000m" has four digits. If you cannot see it, use "".
@@ -41,8 +42,9 @@ const PIECE = {
 export const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'date', 'split_label', 'rate_label', 'total', 'total_time_incl_rest', 'rest_meters', 'meters_column', 'pieces', 'flags'],
+  required: ['live_screen', 'title', 'date', 'split_label', 'rate_label', 'total', 'total_time_incl_rest', 'rest_meters', 'meters_column', 'pieces', 'flags'],
   properties: {
+    live_screen: { type: 'boolean' },
     title: str,
     date: str,
     split_label: str,
@@ -139,6 +141,7 @@ export function normalizeRead(raw) {
   const perTime = decumulateTimes(pieces.map((p) => p.timeS), totalTimeS);
   if (perTime) pieces = pieces.map((p, i) => ({ ...p, timeS: perTime[i] }));
   return {
+    live: raw.live_screen === true,
     title: String(raw.title || '').trim(),
     date: String(raw.date || '').trim(),
     machine: label || machineFromRateLabel(raw.rate_label),

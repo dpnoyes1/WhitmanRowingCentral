@@ -30,7 +30,7 @@ export const TODAY = '2026-10-23';          // the dummy feed's day (a Friday)
 export const PLAN_TODAY = '2026-10-21';     // a Wednesday, so this week's Thursday is still plannable
 export const COACH = { name: 'Pat Example', birthday: '2/3/1980' };   // made up
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain' };
 
 const mapStore = () => {

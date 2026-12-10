@@ -23,7 +23,7 @@ tests/       run.mjs: `node erg-tracker/site/tests/run.mjs`
 2. `functions/refresh-feed.mjs` runs every 5 minutes on the live site and saves the feed to Netlify Blobs (store `feed`, key `latest`; `@netlify/blobs` in the root `package.json`). `lib/feed.mjs` serves that copy, keeps it in memory for a minute, and asks the Sheet directly only when the copy is missing or over 15 minutes old. If the Sheet is down, the last copy (up to a day old) is shown with a stale note. Visitors who arrive while one Sheet call is under way share that call.
 3. `lib/views.mjs` shapes it for each page. Multipliers, OYO goals and completion are applied here, when the data is read.
 
-The feed never sends weight, birthday dates, coach notes, Slack IDs or Roster notes. For sign-in it sends one keyed code per athlete (`logins`), which never leaves the server. GMS % and stars are worked out in the Sheet; each athlete's GMS % goes only to her own page and to coaches.
+The feed never sends weight, birthday dates, coach notes, Slack IDs or Roster notes. For sign-in it sends one keyed code per athlete (`logins`), which never leaves the server. GMS % and stars are worked out in the Sheet; each athlete's GMS % and stars go only to her own page and to coaches.
 
 ## Environment variables (Netlify, never in the repo)
 
@@ -43,7 +43,7 @@ The feed never sends weight, birthday dates, coach notes, Slack IDs or Roster no
 | `ERGBOT_FREE_ANSWERS` | Optional. `off` stops written answers (step 2) for coaches; on by default. |
 | `ERGBOT_FREE_MODEL` | Optional. The model that writes those answers. Default `claude-sonnet-5-5`. |
 | `CONCEPT2_TOKEN_KEY` | 64 random hex characters (`openssl rand -hex 32`). Encrypts the athletes' stored Logbook tokens; changing it disconnects everyone. Mark as secret. |
-| `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` | Strava API app (strava.com/settings/api; callback domain `whitmanrowingcentral.netlify.app`). Read-only scope `activity:read`. Mark the secret as secret. |
+| `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` | Strava API app (strava.com/settings/api; callback domain `whitmanrowingcentral.netlify.app`). Read-only scope `activity:read`. The site uses Strava's official Connect with Strava button and Powered by Strava logo (site/public/icons/strava-*.svg); keep them unaltered (developers.strava.com/guidelines). Mark the secret as secret. |
 | `STRAVA_TOKEN_KEY` | 64 random hex characters. Encrypts stored Strava tokens; changing it disconnects everyone. Mark as secret. |
 | `STRAVA_VERIFY_TOKEN` | Any random text; Strava sends it back when the webhook subscription is created. |
 | `STRAVA_SUBSCRIPTION_ID` | Optional. The id Strava returns for the subscription; events from any other subscription are ignored. |

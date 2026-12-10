@@ -166,6 +166,14 @@ function planJudgeWorkout_(g, w, inp, todayKey, nowMs, settled) {
   if (!openItems.length) return;
   // The same workout logged by two routes (a Logbook result and an ErgBot photo) counts once (David, 2026-12-02).
   var counted = planDedupeItems_(items);
+  // One entry that alone is the planned workout settles it. A stray short piece the plan has no place for (Dec 9: a 3:33
+  // row next to a clean 6 x 0:30 read "7 intervals logged, plan has 6") still counts as minutes but is not judged against it.
+  if (counted.length > 1) {
+    var whole = counted.filter(function (x) {
+      return checkAgainstPlan(x.ivs, w.best.pieces, {}, inp.settings, x.e.Activity).matches;
+    })[0];
+    if (whole) counted = [whole];
+  }
   var pooled = [], n = 0;
   counted.forEach(function (x) {
     x.ivs.slice().sort(function (a, b) { return Number(a['Interval #']) - Number(b['Interval #']); }).forEach(function (iv) {
@@ -846,6 +854,15 @@ function planFlagsAfterSaveLocked_(entry, squads) {
 }
 
 /**
+ * After a save, only the saved entry's own day is judged and posted (Dec 9: a Tuesday Logbook save re-judged the athlete's
+ * Monday and posted Monday's alert Tuesday evening). Other days wait for the 15-minute sweep. Pure.
+ */
+function planItemsForSavedDay_(items, entry) {
+  var day = isDate_(entry.Date) ? dayKey_(entry.Date) : '';
+  return items.filter(function (it) { return !day || it.day === day; });
+}
+
+/**
  * Right after a Slack or site save (the caller holds the script lock): runs the plan check for that
  * athlete's recent entries, so a workout that isn't the plan is marked Modified and posted at once.
  * 'Missed' or 'Modified' when the saved entry was flagged (so the reply says the mark it got), else false.
@@ -859,7 +876,7 @@ function planFlagsAfterSave_(entry, squads) {
     var ivs = readObjects_(TABS.INTERVALS).filter(function (iv) { return ids[iv['Entry ID']]; });
     var hit = false;
     runPlanFlags_(function (posted) {
-      var items = pendingPlanFlags(mine, ivs, squads, planInputs_(), new Date(), posted);
+      var items = planItemsForSavedDay_(pendingPlanFlags(mine, ivs, squads, planInputs_(), new Date(), posted), entry);
       items.forEach(function (it) {
         if (it.entryIds.indexOf(entry['Entry ID']) < 0) return;
         hit = (it.missedIds || []).indexOf(entry['Entry ID']) >= 0 ? 'Missed' : 'Modified';

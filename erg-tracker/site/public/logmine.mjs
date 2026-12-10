@@ -46,8 +46,20 @@ export const fmtMin = (m) => {
  * as Practice, not OYO (David, 2026-12-02: three practice runs were saved as OYO because OYO was the default).
  */
 export function runPlannedOn(week, day) {
+  return planHasPiece_(week, day, /^Run /);
+}
+
+/**
+ * True when that day's plan has an Open (any activity) piece, so a run, ride or class logged that day is practice
+ * (David, 2026-12-07: Sophia's 81-minute run on an "MMM Steady" day was saved OYO because the plan names no run).
+ */
+export function openPlannedOn(week, day) {
+  return planHasPiece_(week, day, /^Open: /);
+}
+
+function planHasPiece_(week, day, re) {
   return !!week && Array.isArray(week.days) && week.days.some((d) => d.day === day &&
-    (d.sessions || []).some((s) => (s.pieces || []).some((p) => /^Run /.test(String(p.label || '')))));
+    (d.sessions || []).some((s) => (s.pieces || []).some((p) => re.test(String(p.label || '')))));
 }
 
 export function openLogMine(ctx) {
@@ -55,9 +67,9 @@ export function openLogMine(ctx) {
   const days = Array.from({ length: 15 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - i); return d.toLocaleDateString('en-CA'); });
   const rid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const S = { activity: 'Run', what: '', date: days[0], type: 'oyo', dist: '', unit: 'mi', time: '', hr: '', note: '', photo: '', photoName: '', msg: '', err: '', busy: false, rid: rid(), done: null };
-  // The type follows the plan until she taps one herself: Practice for a run on a day with a planned run, else OYO.
+  // The type follows the plan until she taps one herself: Practice for a run on a day with a planned run, or any activity on a day with an Open piece, else OYO.
   let week = null, typeTouched = false;
-  const autoType = () => { if (!typeTouched && S.type !== 'makeup') S.type = S.activity === 'Run' && runPlannedOn(week, S.date) ? 'practice' : 'oyo'; };
+  const autoType = () => { if (!typeTouched && S.type !== 'makeup') S.type = (S.activity === 'Run' && runPlannedOn(week, S.date)) || openPlannedOn(week, S.date) ? 'practice' : 'oyo'; };
   fetch('/api/week', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((w) => {
     week = w;
     const before = S.type;

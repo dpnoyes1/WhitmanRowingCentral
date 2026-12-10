@@ -161,7 +161,9 @@ function logbookRows(result, ctx) {
     return round1_(intervals.reduce(function (s, iv) { return s + (Number(iv[key]) || 0); }, 0));
   };
   var note = 'Logbook ' + (result.name || result.workoutType || '').trim();
-  if (isBenchmarkShape_(result)) note += ' (possible benchmark test; confirm to log it)';
+  var assumedOneMin = isBenchmarkShape_(result) && isOneMinuteTest_(result, Number(result.timeS));
+  if (assumedOneMin) note += " (assumed 1' test: exactly 1:00)";
+  else if (isBenchmarkShape_(result)) note += ' (possible benchmark test; confirm to log it)';
   if (Number(result.piecesAdded) > 0) note += ' | Concept2 left the last piece out of its list; it was added from the result totals';
   var entry = {
     'Entry ID': entryId,
@@ -274,18 +276,18 @@ function titleSaysTest_(title) {
   return /test/i.test(t) && !/warm|cool/i.test(t);
 }
 
-/** A single rower piece of 1:00 (59 to 61 s) with "test" in its title: the shape of a 1' test. Pure. */
+/** A single rower piece of 1:00 (59 to 61 s) is a 1' test, whatever its title (David, 2026-12-08); warm up or cool down in the title never is. Pure. */
 function isOneMinuteTest_(result, workS) {
-  return result.machine === 'rower' && titleSaysTest_(result.name) && workS >= 59 && workS <= 61;
+  return result.machine === 'rower' && !/warm|cool/i.test(String(result.name || '')) && workS >= 59 && workS <= 61;
 }
 
 /** One 2,000 m piece, one 20:00 piece or one 1:00 piece with "test" in its title: the shape of a 2k, 20' or 1' test. */
 function isBenchmarkShape_(result) {
-  if (!titleSaysTest_(result.name)) return false;
   var d = Number(result.distanceM);
   var t = Number(result.timeS);
-  return result.machine === 'rower' && ((d >= 1990 && d <= 2010 && (result.intervals || []).length <= 1) ||
-    (t >= 1195 && t <= 1205) || (t >= 59 && t <= 61 && (result.intervals || []).length <= 1));
+  if (result.machine === 'rower' && (result.intervals || []).length <= 1 && isOneMinuteTest_(result, t)) return true;   // no title needed (David, 2026-12-08)
+  if (!titleSaysTest_(result.name)) return false;
+  return result.machine === 'rower' && ((d >= 1990 && d <= 2010 && (result.intervals || []).length <= 1) || (t >= 1195 && t <= 1205));
 }
 
 function round1_(x) {
@@ -333,6 +335,18 @@ function processLogbookResult_(body) {
     photoTakeOverFromSlack_(rows);   // a Slack photo of this same workout moves onto the Logbook entry
     appendObject_(TABS.ENTRIES, rows.entry);
     appendObjects_(TABS.INTERVALS, rows.intervals);
+    if (String(rows.entry['Review status']) === LOGBOOK_PENDING && logbookBenchmarkShape(rows.entry, rows.intervals) === '1min') {
+      // A single 1:00 piece is a 1' test with no question (David, 2026-12-08): confirm it as one right now.
+      var auto = logbookConfirmPlan(rows.entry, rows.intervals, roster['Athlete ID'], { sessionType: rows.entry['Session type'], benchmark: '1min' }, {
+        newId: newId_, now: new Date(), parseDate: parseFormDate_, formatDay: day
+      });
+      if (!auto.error) {
+        if (auto.benchmark) appendObject_(TABS.BENCHMARKS, auto.benchmark);
+        var found = findEntryRow_(rid);
+        if (found) setEntryCells_(found.row, auto.updates);
+        rows.entry['Review status'] = '';
+      }
+    }
     try {   // a problem saving the raw copy must never lose the session itself
       deleteLogbookRaw_(result.id);
       appendObjects_(TABS.LOGBOOK_RAW, logbookRawRows(result.id, roster['Athlete ID'], body.result.raw, new Date()));

@@ -53,7 +53,8 @@ export function parseScreenDate(text, today) {
  *   "10x3:00/1:15r"       -> { kind: 'intervals', reps, by: 'time', value: 180, restS: 75 }
  */
 export function parseTitle(title) {
-  const t = String(title || '').trim().toLowerCase().replace(/\s/g, '');
+  // An app screenshot can print the machine after the title ("6x:30/3:00r Row"): that word is not part of the workout.
+  const t = String(title || '').trim().toLowerCase().replace(/\s/g, '').replace(/(rowerg|bikeerg|skierg|row|bike|ski)$/, '');
   // The PM5 can print a short time without its minutes digit (":30" for 0:30), so minutes are optional.
   const clock = '(\\d{0,2}:\\d{2}(?:\\.\\d)?)';
   const sec = (s) => { const [m, r] = s.split(':'); return Number(m || 0) * 60 + Number(r); };
@@ -214,7 +215,9 @@ export function runChecks(input, ctx) {
     // (a 20:00 piece can be 0.9 s off), never noticeably shorter. Meters are whole numbers, hence the 0.3 s
     // cushion. Time and meters are the truth; the split only catches a misread digit (David, 2026-11-07).
     const gap = read.totalTimeS - expect;
-    if (!read.calculated.length && (gap > 0.1 * (read.totalMeters / d) + 0.3 || gap < -0.3)) {
+    // A live clock shows whole seconds and the distance moves while the photo is taken: 1.5 s either way.
+    const [hi, lo] = read.live ? [1.5, -1.5] : [0.1 * (read.totalMeters / d) + 0.3, -0.3];
+    if (!read.calculated.length && (gap > hi || gap < lo)) {
       issues.push(issue('pace_mismatch', 'hold',
         `The numbers on this photo don't add up (${read.totalMeters} m at ${formatClock(read.avgSplitS)} should take ${formatClock(expect)} but the screen says ${formatClock(read.totalTimeS)}). ${resend} A coach has been told.`,
         `Time ${formatClock(read.totalTimeS)} vs ${formatClock(expect)} from ${read.totalMeters} m at ${formatClock(read.avgSplitS)}`));

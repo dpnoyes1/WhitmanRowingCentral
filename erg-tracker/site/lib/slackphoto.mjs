@@ -57,7 +57,26 @@ const meters = (n) => `${n} m`;
  * What goes in the entry: one piece of totals for a single piece, the pieces for an interval workout
  * (from the title, or from the rows when the title can't be read but the screen shows rest; screenShape).
  */
+/**
+ * A title of N x T whose screen shows fewer than N rows (an app screenshot with the interval table collapsed) but whose
+ * total is N x T: the total is spread evenly over N pieces (David, 2026-12-10). Else null.
+ */
+export function evenSplit(read) {
+  const shape = screenShape(read);
+  if (shape.from !== 'title' || shape.kind !== 'intervals' || shape.by !== 'time' || !(shape.reps > 1)) return null;
+  if ((read.pieces || []).length >= shape.reps || read.totalTimeS == null || read.totalMeters == null) return null;
+  if (Math.abs(read.totalTimeS - shape.reps * shape.value) > 0.1 * shape.reps + 0.3) return null;
+  const base = Math.floor(read.totalMeters / shape.reps);
+  const extra = read.totalMeters - base * shape.reps;
+  return Array.from({ length: shape.reps }, (_, i) => ({
+    timeS: shape.value, meters: base + (i < extra ? 1 : 0), rate: read.avgRate,
+    restS: i < shape.reps - 1 ? shape.restS : 0
+  }));
+}
+
 export function entryPieces(read) {
+  const even = evenSplit(read);
+  if (even) return even;
   const shape = screenShape(read);
   if (shape.kind === 'intervals' && read.pieces.length) {
     return read.pieces.map((p, i) => ({
@@ -72,6 +91,7 @@ export function entryPieces(read) {
 
 /** The coach note for a title ErgBot can't read (David, 2026-11-21), so a new screen format is seen the first time. '' when the title is fine. */
 export function titleNote(read) {
+  if (evenSplit(read)) return `Only part of the interval rows showed: the total was split evenly over ${screenShape(read).reps} pieces (estimated).`;
   if (!titleNotUnderstood(read.title)) return '';
   const shape = screenShape(read);
   return `Title "${String(read.title).trim().slice(0, 40)}" not understood` + (shape.from === 'rows' ? `; saved as ${read.pieces.length} intervals from the rows` : '');
@@ -116,7 +136,8 @@ export function titleSaysTest(title) {
  * A single RowErg piece of exactly 2000 m, 20:00 or 1:00 might be a benchmark
  * test (David, 2026-11-03). Returns '2000m', '20min', '1min' or '' (BikeErg never counts).
  * The title is not used: a photo title never says "test" (David, 2026-12-05). A 2000 m or 1:00 piece is always asked
- * about; a 20:00 piece is asked unless the day's plan has a steady 20:00 (the Sheet decides, 'ask_test').
+ * about; a 20:00 piece is asked unless the day's plan has a steady 20:00 (the Sheet decides, 'ask_test'). A 1:00 piece is
+ * not asked: it is a 1' test (David, 2026-12-08).
  */
 export function benchmarkShape(machine, pieces) {
   if (machine !== 'RowErg' || !pieces || pieces.length !== 1) return '';
@@ -126,8 +147,8 @@ export function benchmarkShape(machine, pieces) {
   if (Number(p.timeS) === 60) return '1min';
   return '';
 }
-/** The card fields for a test-shaped piece: 2000 m and 1:00 ask now; 20:00 asks only if the Sheet says so when it saves. */
-const askFields = (shape) => (shape === '20min' ? { ask: null, plan20: true } : { ask: shape });
+/** The card fields for a test-shaped piece: 2000 m asks now; 20:00 asks only if the Sheet says so when it saves; a single 1:00 is a 1' test with no question (David, 2026-12-08). */
+const askFields = (shape) => (shape === '20min' ? { ask: null, plan20: true } : shape === '1min' ? { ask: null, benchmark: '1min' } : { ask: shape });
 const TEST_NAME = { '2000m': '2k', '20min': "20'", '1min': "1'" };
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -158,7 +179,7 @@ function nextBlocks(card, token) {
     const text = `${cardIntro(card)}\nThis is exactly ${card.ask === '2000m' ? '2000 m' : card.ask === '1min' ? '1:00' : '20:00'}. Was it a ${TEST_NAME[card.ask]} test? A test counts toward the best ${TEST_NAME[card.ask]}, stars and the boards. Tapping Yes or No saves it.`;
     return { text, blocks: askBlocks(text, token) };
   }
-  const text = `${cardIntro(card)}\nTap Save to log it.`;
+  const text = `${cardIntro(card)}\n${card.benchmark === '1min' ? "Exactly 1:00, so it saves as a 1' test.\n" : ''}Tap Save to log it.`;
   return { text, blocks: cardBlocks(text, token) };
 }
 
@@ -336,7 +357,7 @@ export async function handlePhotoEvent(event, envFn, deps = {}) {
       }
       if (status !== 'clean') { await say(`:warning: ${label ? label + ': ' : ''}I can't save this one yet.\n${problemText(issues)}`); return { out: { status } }; }
       // Split rows that don't add up (a scrolled list, say): the total row is what counts, so save that and tell the coach.
-      const unsure = issues.some((i) => i.code === 'splits_sum' || i.code === 'meters_sum' || i.code === 'pieces_missing');
+      const unsure = !evenSplit(read) && issues.some((i) => i.code === 'splits_sum' || i.code === 'meters_sum' || i.code === 'pieces_missing');
       const pieces = unsure ? [{ timeS: read.totalTimeS, meters: read.totalMeters, rate: read.avgRate, restS: 0 }] : entryPieces(read);
       if (pieces.length > MAX_PIECES) { await warn(`That screen has more than ${MAX_PIECES} pieces. Please ask your coach.`); return { out: { status: 'too_many' } }; }
       // The entry takes the date on the screen (David, 2026-11-07). Over 2 weeks from today, or one that can't be read, is asked about.
@@ -463,7 +484,7 @@ async function nameStep(name, user, event, envFn, fetchImpl, store, say, deps = 
     return { status: 'card', athlete: who.athlete, asked: 'date' };
   }
   const next = nextBlocks(card, token);
-  if ((forTeammate || picked) && !shape) {   // her tap on "Yes, <name>" or the picked name was the one click: save now (David, 2026-12-02)
+  if ((forTeammate || picked) && (!shape || shape === '1min')) {   // her tap on "Yes, <name>" or the picked name was the one click: save now (David, 2026-12-02)
     const out = await saveNow(card, token);
     return { ...out, athlete: who.athlete };
   }

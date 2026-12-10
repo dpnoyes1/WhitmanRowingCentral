@@ -46,6 +46,17 @@ const okReply = (obj, extra = {}) => ({
 });
 
 export default function photoTests(test) {
+  test('photo: a live-display BikeErg screen is read and saved as the final result (Alexa, 2026-12-07)', () => {
+    const live = answer({ live_screen: true, title: '', split_label: '/1000m', rate_label: 'rpm', total: { time: '15:07', meters: 6354, avg_split: '2:22.8', avg_rate: null }, meters_column: 'none', pieces: [] });
+    const res = C.runChecks(R.normalizeRead(live), { today: TODAY, priorTotals: [] });
+    assert.strictEqual(res.read.machine, 'BikeErg');
+    assert.strictEqual(res.status, 'clean');
+    assert.deepStrictEqual(codes(res), []);   // David 2026-12-07: a live screen is the final result, no in-progress flag
+    // the same numbers on a finished screen are a pace mismatch (0.35 s short); live allows 1.5 s
+    const done = C.runChecks(R.normalizeRead({ ...live, live_screen: false }), { today: TODAY, priorTotals: [] });
+    assert.strictEqual(done.status, 'hold');
+  });
+
   test('photo: clock parsing', () => {
     assert.strictEqual(R.parseClock('2:19.6'), 139.6);
     assert.strictEqual(R.parseClock('1:02:03.4'), 3723.4);
@@ -194,6 +205,30 @@ export default function photoTests(test) {
       '4x15:00/1:30r': 'intervals', '4x15:00/2:00r': 'intervals', '3x20:00/2:00r': 'intervals', '6x:30/3:30r': 'intervals',
     };
     for (const [t, kind] of Object.entries(seen)) assert.strictEqual((C.parseTitle(t) || {}).kind, kind, t);
+  });
+
+  test('photo: a machine word after the title ("6x:30/3:00r Row") is ignored', () => {
+    // Dec 9 2026: app screenshots printed "Row" after the title, so the title was "not understood" (made-up numbers here).
+    assert.deepStrictEqual(C.parseTitle('6x:30/3:00r Row'), { kind: 'intervals', reps: 6, by: 'time', value: 30, restS: 180 });
+    assert.deepStrictEqual(C.parseTitle('20:00 Row'), { kind: 'single', by: 'time', value: 1200 });
+    assert.deepStrictEqual(C.parseTitle('2000m BikeErg'), { kind: 'single', by: 'distance', value: 2000 });
+    assert.strictEqual(C.titleNotUnderstood('50:00 Row'), false);
+    assert.strictEqual(C.parseTitle('Row'), null);
+  });
+
+  test('photo: 6x:30 with one row showing is split evenly over six pieces', () => {
+    const rd = read({ title: '6x:30/3:00r Row', total: { time: '3:00.0', meters: 707, avg_split: '2:07.2', avg_rate: null }, meters_column: 'none',
+      pieces: [piece(':30.0', 110, '2:16.3', null)] });
+    const ps = entryPieces(rd);
+    assert.strictEqual(ps.length, 6);
+    assert.ok(ps.every((x) => x.timeS === 30));
+    assert.strictEqual(ps.reduce((a, x) => a + x.meters, 0), 707);
+    assert.strictEqual(ps[5].restS, 0);
+    assert.strictEqual(ps[0].restS, 180);
+    assert.ok(/split evenly over 6/.test(titleNote(rd)));
+    // all rows showing: untouched; total not 6 x 0:30: untouched
+    assert.strictEqual(entryPieces(read({ title: '6x:30/3:00r', total: { time: '3:00.0', meters: 870, avg_split: '1:43.4', avg_rate: 38 }, meters_column: 'per_piece', pieces: [145, 145, 145, 145, 145, 145].map((m) => piece(':30.0', m, '1:43.4', 38)) })).length, 6);
+    assert.strictEqual(entryPieces(read({ title: '6x:30/3:00r', total: { time: '1:00.0', meters: 300, avg_split: '1:40.0', avg_rate: 38 }, meters_column: 'none', pieces: [piece(':30.0', 150, '1:40.0', 38)] })).length, 1);
   });
 
   test('photo: titles', () => {

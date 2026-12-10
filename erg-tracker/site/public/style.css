@@ -345,7 +345,7 @@ table.pieces th { font-size: .75rem; font-weight: 600; color: var(--text-2); }
 .sp { display: inline-block; white-space: nowrap; font-variant-numeric: tabular-nums; margin-left: 4px; }
 .sp.in { color: var(--good); }
 .sp.below { color: var(--bad); }
-.sp.above { color: var(--warn); }
+.sp.above { color: var(--good); }
 .week-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .week-tools select { width: auto; min-width: 200px; }
 details.team-results { margin-top: 10px; }
@@ -1053,3 +1053,8 @@ th.wtd[data-tip] { text-decoration: underline dotted; text-underline-offset: 3px
 .screen-row td { padding-top: 0; border-top: 0; }
 .screen-toggle { background: none; border: 0; padding: 6px 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
 .screen-box { padding: 4px 0 10px; }
+/* Strava brand rules: official 48px-high Connect button, unaltered; Powered by Strava logo kept small and apart from the heading. */
+.strava-btn{display:inline-block;line-height:0}
+.strava-btn img{display:block;height:48px;width:auto;max-width:100%}
+.strava-credit{margin:12px 0 0;line-height:0}
+.strava-credit img{display:block;height:16px;width:auto;max-width:100%}
