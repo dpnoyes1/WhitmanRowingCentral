@@ -53,7 +53,8 @@ export function parseScreenDate(text, today) {
  *   "10x3:00/1:15r"       -> { kind: 'intervals', reps, by: 'time', value: 180, restS: 75 }
  */
 export function parseTitle(title) {
-  const t = String(title || '').trim().toLowerCase().replace(/\s/g, '');
+  // An app screenshot can print the machine after the title ("6x:30/3:00r Row"): that word is not part of the workout.
+  const t = String(title || '').trim().toLowerCase().replace(/\s/g, '').replace(/(rowerg|bikeerg|skierg|row|bike|ski)$/, '');
   // The PM5 can print a short time without its minutes digit (":30" for 0:30), so minutes are optional.
   const clock = '(\\d{0,2}:\\d{2}(?:\\.\\d)?)';
   const sec = (s) => { const [m, r] = s.split(':'); return Number(m || 0) * 60 + Number(r); };
