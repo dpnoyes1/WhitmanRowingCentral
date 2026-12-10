@@ -215,6 +215,14 @@ function pieceTargetPct(p, settings) {
   return { base: base, low: Math.min(low, high), high: Math.max(low, high) };
 }
 
+/** "95-100% of 2k" (or "80% of 20'") for a piece: its own % or the zone default, and the test it is based on. '' with no % target. */
+function pieceTargetPctText_(p, settings) {
+  var pct = pieceTargetPct(p, settings);
+  if (!pct) return '';
+  var n = pct.low === pct.high ? String(pct.low) : pct.low + '-' + pct.high;
+  return n + '% of ' + pct.base;
+}
+
 /**
  * Target for one athlete on one piece. baseWatts is their season-best watts on
  * the piece's base. Returns watts and splits (seconds per 500m, slow edge and
@@ -375,7 +383,7 @@ function buildWeekPlan(opts) {
       date: r.Date, day: dayKey_(r.Date), squad: r.Squad || 'All', session: r.Session || 'Practice',
       workoutId: String(r['Workout ID']).trim(), name: pieces.length ? pieces[0].name : '',
       notes: r.Notes || '', published: isActive_(r.Published),
-      pieces: pieces.map(function (p) { return { label: pieceLabel(p), notes: p.notes, reps: p.reps, workS: p.workS > 0 ? p.workS * p.reps : null }; }),
+      pieces: pieces.map(function (p) { return { label: pieceLabel(p), notes: p.notes, reps: p.reps, workS: p.workS > 0 ? p.workS * p.reps : null, pct: pieceTargetPctText_(p, s) }; }),
       athletes: athletes
     };
   });

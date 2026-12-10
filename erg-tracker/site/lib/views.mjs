@@ -794,7 +794,7 @@ function planSession(s, a) {
     session: s.session, squad: s.squad, workout: s.workout, notes: s.notes || '',
     pieces: s.pieces.map((p, i) => {
       const t = mine && (mine.targets[i] && mine.targets[i].piece === p.label ? mine.targets[i] : mine.targets.find((x) => x.piece === p.label));
-      return { label: p.label, notes: p.notes || '', target: a ? (t && t.target) || null : undefined };
+      return { label: p.label, notes: p.notes || '', pct: p.pct || '', target: a ? (t && t.target) || null : undefined };
     })
   };
 }
