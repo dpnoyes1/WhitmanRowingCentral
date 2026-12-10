@@ -36,9 +36,20 @@ export async function handle(req, envFn, deps = {}) {
     return json({ kind: who.kind, athlete: a ? { id: a.id, name: a.name, squad: a.squad, role: a.role } : null, coachName: who.kind === 'team' ? who.name || null : null, meta });
   }
   // Coach split averages on the Team page: coaches only (David, 2026-10-25).
-  if (path === '/api/team') return json({ ...teamView(data, today), ...(who.kind === 'team' ? { splits: teamSplitsView(data, today), notLogged: notLoggedView(data, today) } : {}), meta });
-  if (path === '/api/leaderboards') return json({ ...leaderboardsView(data, today, { gms: who.kind === 'team' }), meta });
-  // Star rankings are coaches only (David, 2026-10-23); stars next to names stay public.
+  // Stars: coaches see everyone's, an athlete only her own (David, 2026-12-10); enforced here, on the server.
+  const myId = who.kind === 'athlete' ? who.id : null;
+  const hideStars = (rows) => who.kind === 'team' ? rows : rows.map((r) => (r.id === myId ? r : { ...r, stars: null }));
+  const boardHide = hideStars;
+  if (path === '/api/team') {
+    const tv = teamView(data, today);
+    return json({ ...tv, athletes: hideStars(tv.athletes), ...(who.kind === 'team' ? { splits: teamSplitsView(data, today), notLogged: notLoggedView(data, today) } : {}), meta });
+  }
+  if (path === '/api/leaderboards') {
+    const lv = leaderboardsView(data, today, { gms: who.kind === 'team' });
+    return json({ ...lv, tests: lv.tests.map((t) => ({ ...t, season: boardHide(t.season), allTime: boardHide(t.allTime),
+      freshman: { season: boardHide(t.freshman.season), allTime: boardHide(t.freshman.allTime) }, varsity: { season: boardHide(t.varsity.season), allTime: boardHide(t.varsity.allTime) } })), meta });
+  }
+  // Star rankings are coaches only (David, 2026-10-23); stars next to names are hidden from athletes except their own (2026-12-10).
   if (path === '/api/stars') return who.kind === 'team' ? json({ ...starsView(data, today), meta }) : json({ error: 'Coaches only.' }, 403);
   // Load flags, consistency table and trends for every rower: coaches only (David, 2026-10-23).
   if (path === '/api/insights') {
@@ -85,12 +96,12 @@ export async function handle(req, envFn, deps = {}) {
   if (m) {
     const view = athleteView(data, m[1], today);
     if (!view) return json({ error: 'No athlete with that ID.' }, 404);
-    // GMS % to the athlete herself and to coaches (they see everything); teammates see stars only.
+    // GMS % to the athlete herself and to coaches (they see everything); teammates see nothing (stars are hidden too, 2026-12-10).
     const own = who.kind === 'athlete' && who.id === m[1];
     const { todayPlan, insights, workouts, pacing, gmsSummary, starKey, ...rest } = view;
     // Her own page title shows the full name (David, 2026-11-16); everything else on it stays short.
     const full = (data.athletes.find((x) => x.id === m[1]) || {}).name || null;
-    const body = shortenNames({ ...rest, gms: own || coach ? view.gms : view.gms.map((g) => ({ test: g.test, stars: g.stars })), todayPlan: own || coach ? todayPlan : [],
+    const body = shortenNames({ ...rest, gms: own || coach ? view.gms : [], todayPlan: own || coach ? todayPlan : [],
       insights: coach ? insights : own ? ownInsights(insights) : null, workouts: own || coach ? workouts : [], pacing: own || coach ? pacing : [], gmsSummary: own || coach ? gmsSummary : null, starKey: own || coach ? starKey : null, own, coach, meta }, names);
     return baseJson({ ...body, fullName: full });
   }
