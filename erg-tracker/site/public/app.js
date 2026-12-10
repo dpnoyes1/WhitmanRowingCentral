@@ -795,7 +795,7 @@ async function showWorkout(id) {
       ${d.pieces.length ? `<table class="pieces"><tr><th></th><th class="r">Target</th><th class="r">Logged</th></tr>${rowsHtml}
         ${extra.length ? `<tr><td class="muted">Extra</td><td></td><td class="r splits">${workSplits(extra, d.rowErg, isBike(w))}</td></tr>` : ''}</table>`
         : `<table class="pieces"><tr><th>Interval</th><th class="r">Logged</th></tr>${d.intervals.map((x) => `<tr><td>${x.n}</td><td class="r splits">${workSplits([x], d.rowErg, isBike(w))}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">No intervals logged.</td></tr>'}</table>`}
-      <p class="muted small">✓ in range · ↓ under · ↑ over · * BikeErg per 1000m</p>`;
+      <p class="muted small">✓ in range · ↓ under · ↑ over (also on target) · * BikeErg per 1000m</p>`;
   }
   pageParent = { hash: own ? '#/me' : '#/athlete/' + encodeURIComponent(v.athlete.id), label: own ? 'my page' : v.athlete.name };
   app.innerHTML = `${staleNote(v.meta)}
@@ -925,7 +925,7 @@ function gmsCard(gms, coach = false, summary = null, bests = [], key = null) {
 
 const NO_TARGET = "No target yet: do a 2k or 20' to get one.";
 
-const MARK = { in: ['✓', 'in range'], below: ['↓', 'under target'], above: ['↑', 'over target'] };
+const MARK = { in: ['✓', 'in range'], below: ['↓', 'under target'], above: ['↑', 'over target, counts as met'] };
 
 /** Logged splits for one piece, each marked against her target range. */
 function splitsCell(list, bike = false) {
@@ -943,7 +943,7 @@ const statusLabel = (st) => (!st || st === 'Full' ? 'Completed' : st);
 
 /** Pills for one logged result: status, machine, make-up, and the range verdict. */
 function resultPills(r) {
-  const verdict = r.hit === true ? '<span class="pill good">All in range</span>' : r.hit === false ? '<span class="pill warn">Some off target</span>' : '';
+  const verdict = r.hit === true ? '<span class="pill good">Target met</span>' : r.hit === false ? '<span class="pill warn">Some under target</span>' : '';
   return `<span class="pill">${r.test ? 'Test done' : esc(statusLabel(r.status))}</span>${r.type === 'Make-up' ? ` <span class="pill">Make-up ${fmtDate(r.date)}</span>` : ''}${r.activity && !/rowerg/i.test(r.activity) ? ` <span class="pill">${esc(r.activity)}</span>` : ''} ${verdict}`;
 }
 
@@ -1004,7 +1004,7 @@ function teamResults(s, today) {
   const inRange = logged.filter((x) => x.result.hit === true).length;
   const ahead = today && s.day > today;
   const sort = store.get(RESULTS_SORT_KEY) || 'name';
-  return `<details class="team-results"><summary>Results: ${logged.length} of ${s.results.length} logged${logged.length && !logged.every((x) => x.result.test) ? ` · ${inRange} all in range` : ''}</summary>
+  return `<details class="team-results"><summary>Results: ${logged.length} of ${s.results.length} logged${logged.length && !logged.every((x) => x.result.test) ? ` · ${inRange} met target` : ''}</summary>
     <div class="seg results-sort" role="group" aria-label="Sort results">
       <button data-sort="name" aria-pressed="${sort === 'name'}">Name</button><button data-sort="speed" aria-pressed="${sort === 'speed'}">Speed</button><button data-sort="target" aria-pressed="${sort === 'target'}">Target</button></div>
     <div class="table-wrap"><table><thead><tr><th class="r rank">#</th><th>Name</th><th class="st-col">Status</th><th class="r">Avg</th>${s.pieces.map((p, i) => `<th class="r" title="${esc(p.label)}">Target${s.pieces.length > 1 ? ' ' + (i + 1) : ''}</th>`).join('')}</tr></thead><tbody>
