@@ -196,6 +196,15 @@ export default function photoTests(test) {
     for (const [t, kind] of Object.entries(seen)) assert.strictEqual((C.parseTitle(t) || {}).kind, kind, t);
   });
 
+  test('photo: a machine word after the title ("6x:30/3:00r Row") is ignored', () => {
+    // Dec 9 2026: app screenshots printed "Row" after the title, so the title was "not understood" (made-up numbers here).
+    assert.deepStrictEqual(C.parseTitle('6x:30/3:00r Row'), { kind: 'intervals', reps: 6, by: 'time', value: 30, restS: 180 });
+    assert.deepStrictEqual(C.parseTitle('20:00 Row'), { kind: 'single', by: 'time', value: 1200 });
+    assert.deepStrictEqual(C.parseTitle('2000m BikeErg'), { kind: 'single', by: 'distance', value: 2000 });
+    assert.strictEqual(C.titleNotUnderstood('50:00 Row'), false);
+    assert.strictEqual(C.parseTitle('Row'), null);
+  });
+
   test('photo: titles', () => {
     assert.deepStrictEqual(C.parseTitle('2000m'), { kind: 'single', by: 'distance', value: 2000 });
     assert.deepStrictEqual(C.parseTitle('20:00'), { kind: 'single', by: 'time', value: 1200 });
