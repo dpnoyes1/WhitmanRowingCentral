@@ -2459,6 +2459,7 @@ test('plan check: settle wait, minutes wording, copies and stale flags (David, 2
   const reset = (a, b) => g.planDedupeItems_([{ e: a, ivs: one, i: 0, t: 0 }, { e: b, ivs: three, i: 1, t: 0 }]).length;
   assert.strictEqual(reset(sp('S1', 'Logbook', 'FixedDistanceSplits'), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook single piece stays');
   assert.strictEqual(reset(sp('S1', 'Slack', '1000m'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 2, 'photo titled 1000m stays');
+  assert.strictEqual(reset(Object.assign(sp('S1', 'Logbook', 'first 1k'), { 'Logbook type': 'FixedDistanceSplits' }), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook single piece with a comment stays (type read from Logbook type)');
   assert.strictEqual(reset(sp('S1', 'Slack', '4x1000m/5:00r'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'cut-off look at an interval workout is still a copy');
   assert.strictEqual(reset(sp('S1', 'Slack', 'Erg screen photo'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'untitled photo is still a copy');
   // Repeat pieces within 2% are different workouts, not copies (0.5 s and 2 m is the rule).

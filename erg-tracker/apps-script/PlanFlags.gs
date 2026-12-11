@@ -308,7 +308,8 @@ function planDedupeItems_(items) {
 function planWholeSinglePiece_(e, ivs) {
   if (!ivs || ivs.length !== 1) return false;
   var set = String(e['Main set'] || '').trim();
-  if (String(e.Source || '') === 'Logbook') return /Splits$|^JustRow$/.test(set);
+  // Main set for a Logbook row is the athlete's Logbook comment when there is one, so read the type from 'Logbook type'.
+  if (String(e.Source || '') === 'Logbook') return /Splits$|^JustRow$/.test(String(e['Logbook type'] || set).trim());
   return /^\d+(:\d{2})?\s*(m|'|min)?(\s*row)?$/i.test(set);
 }
 
