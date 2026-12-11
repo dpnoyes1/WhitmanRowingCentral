@@ -878,12 +878,16 @@ test('not logged by day: None vs Partial, attendance rule, Out and warm-up skipp
   const d = notLoggedView(f, day).today;
   assert.ok(d.planned);
   const p = d.partial.find((r) => r.id === v1.id);
-  assert.deepStrictEqual([p.done, p.missing], [['Ergs'], ['Warm up', 'Sprints']], 'Partial names what is missing; a warm-up counts');
+  assert.deepStrictEqual([p.done, p.missing], [['Ergs'], ['Sprints']], 'Partial names what is missing; a warm-up is not tracked');
   assert.ok(d.none.some((r) => r.id === v2.id), 'nothing logged = None');
   assert.ok(![...d.none, ...d.partial].some((r) => r.id === v3.id), 'Out is not flagged');
   assert.ok(d.none.some((r) => r.id === nov.id), 'a Novice follows the Varsity workout when there is no Novice one');
   const vOnlyNovice = { ...f, weeks: [{ weekStart: mon, sessions: [mk('Novice', 'N', [])] }] };
   assert.ok(![...notLoggedView(vOnlyNovice, day).today.none].some((r) => r.id === v1.id), 'Varsity not missing on a Novice-only day');
+  const warmOnly = { ...f, weeks: [{ weekStart: mon, sessions: [mk('Varsity', 'Warm-up', []), mk('Varsity', 'Cooldown', [])] }] };
+  assert.ok(notLoggedView(warmOnly, day).today.none.some((r) => r.id === v2.id), 'only warm-up/cool-down published: nothing logged is still None');
+  const warmDone = { ...f, weeks: [{ weekStart: mon, sessions: [mk('Varsity', 'Ergs', [v1.id]), mk('Varsity', 'Cool down', [])] }] };
+  assert.ok(![...notLoggedView(warmDone, day).today.none, ...notLoggedView(warmDone, day).today.partial].some((r) => r.id === v1.id), 'main work done, cool-down skipped = not flagged');
   assert.strictEqual(notLoggedView(f, '2026-11-19').today.planned, false, 'no workout assigned = nobody flagged');
   assert.strictEqual(notLoggedView(f, '2026-11-19').yesterday.partial.length, 1, 'Yesterday uses the day before');
 });
