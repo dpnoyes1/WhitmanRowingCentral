@@ -291,10 +291,25 @@ function planDedupeItems_(items) {
       if (i === j || drop[i] || drop[j] || String(x.e.Source || '') === String(y.e.Source || '')) return;
       var a = sorted(x), b = sorted(y);
       if (!startsWith(a, b) || !splitsAgree(x, y, a, b)) return;
+      // A shorter entry that is itself a finished single-piece workout is not a partial copy of the longer one: a 1000m,
+      // a machine reset, then 3 x 1000m (Dec 10, David) is 4 x 1000m, not one workout seen twice.
+      if (a.length < b.length && planWholeSinglePiece_(x.e, a)) return;
       if (a.length < b.length || (a.length === b.length && j < i)) drop[i] = true;
     });
   });
   return items.filter(function (x, i) { return !drop[i]; });
+}
+
+/**
+ * Is this entry a finished one-piece workout rather than a cut-off look at a longer one? A Logbook result of type ...Splits or
+ * JustRow is one piece by itself; a photo whose title is a plain single piece ("1000m", "15:00") is too. An untitled photo or
+ * an interval title ("4x1000m/5:00r") is not known to be whole. Pure.
+ */
+function planWholeSinglePiece_(e, ivs) {
+  if (!ivs || ivs.length !== 1) return false;
+  var set = String(e['Main set'] || '').trim();
+  if (String(e.Source || '') === 'Logbook') return /Splits$|^JustRow$/.test(set);
+  return /^\d+(:\d{2})?\s*(m|'|min)?(\s*row)?$/i.test(set);
 }
 
 /**

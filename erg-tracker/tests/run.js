@@ -2453,6 +2453,14 @@ test('plan check: settle wait, minutes wording, copies and stale flags (David, 2
   const items = (list) => list.map((e, i) => ({ e, ivs: [lbIv, phIv][i], i, t: 0 }));
   assert.deepStrictEqual(Array.from(g.planDedupeItems_(items([lb, ph]))).map((x) => x.e['Entry ID']), ['P1'], 'the entry with more pieces is kept');
   assert.strictEqual(g.planDedupeItems_(items([lb, Object.assign({}, ph, { Source: 'Logbook' })])).length, 2, 'same source: both stay');
+  // A finished single piece next to a longer entry that starts the same way is a reset split, not a copy (Dec 10: 1000m, then 3 x 1000m).
+  const one = [iv('S1', 1, 269.9, 1000)], three = [269.9, 267.4, 265.5].map((s, n) => iv('S2', n + 1, s, 1000));
+  const sp = (id, src, set, mk) => Object.assign(entry(id, '2026-12-10 18:59', { Source: src }), { 'Main set': set });
+  const reset = (a, b) => g.planDedupeItems_([{ e: a, ivs: one, i: 0, t: 0 }, { e: b, ivs: three, i: 1, t: 0 }]).length;
+  assert.strictEqual(reset(sp('S1', 'Logbook', 'FixedDistanceSplits'), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook single piece stays');
+  assert.strictEqual(reset(sp('S1', 'Slack', '1000m'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 2, 'photo titled 1000m stays');
+  assert.strictEqual(reset(sp('S1', 'Slack', '4x1000m/5:00r'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'cut-off look at an interval workout is still a copy');
+  assert.strictEqual(reset(sp('S1', 'Slack', 'Erg screen photo'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'untitled photo is still a copy');
   // Repeat pieces within 2% are different workouts, not copies (0.5 s and 2 m is the rule).
   const nearIv = [1, 2, 3, 4].map((n) => iv('P1', n, 241.5, 929));
   assert.strictEqual(g.planDedupeItems_([{ e: lb, ivs: lbIv, i: 0, t: 0 }, { e: ph, ivs: nearIv, i: 1, t: 0 }]).length, 2, 'close but different pieces both count');
