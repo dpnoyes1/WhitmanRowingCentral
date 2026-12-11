@@ -302,16 +302,30 @@ function planDedupeItems_(items) {
 
 /**
  * Is this entry a finished one-piece workout rather than a cut-off look at a longer one? A Logbook result of type ...Splits or
- * JustRow is one piece by itself; a photo whose title is a plain single piece ("1000m", "15:00") is too. An untitled photo or
+ * JustRow (or a single calorie or watt-minute piece) is one piece by itself; a photo whose title is a plain single piece
+ * ("1000m", "1,000m", "2k", "15:00") is too. An untitled photo or
  * an interval title ("4x1000m/5:00r") is not known to be whole. Pure.
  */
 function planWholeSinglePiece_(e, ivs) {
   if (!ivs || ivs.length !== 1) return false;
   var set = String(e['Main set'] || '').trim();
   // Main set for a Logbook row is the athlete's Logbook comment when there is one, so read the type from 'Logbook type'.
-  if (String(e.Source || '') === 'Logbook') return /Splits$|^JustRow$/.test(String(e['Logbook type'] || set).trim());
-  return /^\d+(:\d{2})?\s*(m|'|min)?(\s*row)?$/i.test(set);
+  if (String(e.Source || '') === 'Logbook') return PLAN_LOGBOOK_SINGLE_.test(String(e['Logbook type'] || set).trim());
+  return PLAN_SINGLE_TITLE_.some(function (re) { return re.test(set); });
 }
+
+/** Concept2 Logbook workout types that are one piece by themselves (log.concept2.com/developers/documentation). */
+var PLAN_LOGBOOK_SINGLE_ = /^(JustRow|FixedDistanceSplits|FixedTimeSplits|FixedCalorie|FixedWattMinute)$/;
+
+/**
+ * Photo titles that name one plain piece, with an optional "1 x" in front and "row" after: a distance ("1000m", "1,000m",
+ * "1000 meters", "2k", "300 cal"), a clock time ("15:00", "1:00:00", "30:00.0") or minutes ("20'", "20 min").
+ */
+var PLAN_SINGLE_TITLE_ = [
+  /^(1\s*x\s*)?(\d{1,3}(,\d{3})+|\d+(\.\d+)?)\s*(m|meters?|metres?|k|km|cals?|calories)?(\s*row)?$/i,
+  /^(1\s*x\s*)?\d+(:\d{2}){1,2}(\.\d)?\s*(min)?(\s*row)?$/i,
+  /^(1\s*x\s*)?\d+\s*('|mins?|minutes?)(\s*row)?$/i
+];
 
 /**
  * The detail text for one Slack item: each flagged entry, then the entries already reviewed that day for the same workout

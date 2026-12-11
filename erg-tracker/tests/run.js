@@ -2460,6 +2460,14 @@ test('plan check: settle wait, minutes wording, copies and stale flags (David, 2
   assert.strictEqual(reset(sp('S1', 'Logbook', 'FixedDistanceSplits'), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook single piece stays');
   assert.strictEqual(reset(sp('S1', 'Slack', '1000m'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 2, 'photo titled 1000m stays');
   assert.strictEqual(reset(Object.assign(sp('S1', 'Logbook', 'first 1k'), { 'Logbook type': 'FixedDistanceSplits' }), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook single piece with a comment stays (type read from Logbook type)');
+  // Review 12/11: more single-piece titles and Logbook types count as whole; interval and untitled still do not.
+  ['1,000m', '1000 meters', '1k', '1 x 1000m', '1000m Row', '4:30', '4:30.0', '1:00:00', "20'", '20 min'].forEach((t) =>
+    assert.strictEqual(reset(sp('S1', 'Slack', t), sp('S2', 'Logbook', 'FixedDistanceInterval')), 2, 'photo titled ' + t + ' stays'));
+  ['FixedTimeSplits', 'JustRow', 'FixedCalorie', 'FixedWattMinute'].forEach((t) =>
+    assert.strictEqual(reset(Object.assign(sp('S1', 'Logbook', ''), { 'Logbook type': t }), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook ' + t + ' stays'));
+  ['3x1000m', '4 x 1000m', '1000m/5:00r', 'FixedDistanceInterval'].forEach((t) =>
+    assert.strictEqual(reset(sp('S1', 'Slack', t), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, t + ' is still a copy'));
+  assert.strictEqual(reset(Object.assign(sp('S1', 'Logbook', ''), { 'Logbook type': 'FixedDistanceInterval' }), sp('S2', 'Slack', '3x1000m/5:00r')), 1, 'a Logbook interval result can be cut short by Concept2, so it is still a copy');
   assert.strictEqual(reset(sp('S1', 'Slack', '4x1000m/5:00r'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'cut-off look at an interval workout is still a copy');
   assert.strictEqual(reset(sp('S1', 'Slack', 'Erg screen photo'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'untitled photo is still a copy');
   // Repeat pieces within 2% are different workouts, not copies (0.5 s and 2 m is the rule).
