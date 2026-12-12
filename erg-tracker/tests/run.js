@@ -1262,6 +1262,55 @@ test('incomplete workouts (David, 2026-11-17): stopped early, best of several wo
   assert.strictEqual(g.decidePlanFlagAction(auto, 'full', 'U9', ['U1']).status, 'forbidden');
 });
 
+test('plan check: a Friday log that is exactly Thursday\'s workout offers a make-up button (David, 2026-12-12)', () => {
+  const D = (y, m, d, h) => new Date(y, m - 1, d, h || 0);
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const W = [
+    { 'Workout ID': 'T1', Name: '15:00 Warm Up', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '15:00', Rest: '', Zone: 'Aerobic', Activity: 'Erg (RowErg)' },
+    { 'Workout ID': 'T2', Name: '2k Pacing', 'Piece #': 1, Reps: 4, 'Work type': 'Distance', Work: '1000', Rest: '5:00', Zone: 'Aerobic', Activity: 'Erg (RowErg)' },
+    { 'Workout ID': 'FR', Name: 'Recovery Steady', 'Piece #': 1, Reps: 1, 'Work type': 'Open', Work: '60:00', Rest: '', Zone: '', Activity: 'Any activity' }
+  ];
+  const thu = D(2026, 12, 10), fri = D(2026, 12, 11);
+  const sched = [
+    { Date: thu, Squad: 'All', Session: 'Practice', 'Workout ID': 'T1', Published: true, Order: 1 },
+    { Date: thu, Squad: 'All', Session: 'Practice', 'Workout ID': 'T2', Published: true, Order: 2 },
+    { Date: fri, Squad: 'All', Session: 'Practice', 'Workout ID': 'FR', Published: true, Order: 1 }
+  ];
+  const mk = (id, date, extra) => Object.assign({ 'Entry ID': id, 'Athlete ID': 'A1', Athlete: 'Fake One', Date: date, 'Session type': 'Practice', Status: 'Full', 'Review status': '', Activity: 'Erg (RowErg)', 'Submitted at': '2026-12-11 18:00' }, extra || {});
+  const iv = (id, n, sec, m) => ({ 'Entry ID': id, 'Interval #': n, 'Work s': sec, 'Work m': m });
+  const warm = mk('EW', fri), pace = mk('EP', fri);
+  const ivs = [iv('EW', 1, 900, 3000)].concat([1, 2, 3, 4].map((n) => iv('EP', n, 270, 1000)));
+  const inp = { schedule: sched, workouts: W, benchmarks: [], settings: {}, practices: [] };
+  const today = D(2026, 12, 12, 9);
+  const run = (entries) => plain(g.pendingPlanFlags(entries, ivs, { A1: 'Varsity' }, inp, today, []));
+  let f = run([warm, pace]);
+  assert.strictEqual(f.length, 1, 'the open Friday plan flags 19 of 60 minutes');
+  assert.strictEqual(f[0].makeupFor, '2026-12-10', 'every piece is exactly Thursday\'s workout and she has nothing for Thursday');
+  const msg = g.planFlagMessage(Object.assign({}, f[0], { date: fri }), 'https://sheet.example');
+  assert.ok(/Looks like the make-up for Thu Dec 10's workout\./.test(msg.text), msg.text);
+  const btn = msg.blocks[1].elements.filter((b) => b.action_id === 'plan_makeup')[0];
+  assert.strictEqual(btn.value, 'EW,EP|2026-12-10');
+  assert.strictEqual(btn.text.text, 'Make-up for Thu Dec 10');
+  // She already has a Thursday practice entry: no guess.
+  f = run([warm, pace, mk('ETH', thu)]);
+  assert.ok(!f.length || !f[0].makeupFor, 'Thursday is not missed');
+  // A log that is not Thursday's workout: no guess, no button.
+  const odd = mk('EO', fri);
+  f = plain(g.pendingPlanFlags([odd], [iv('EO', 1, 1200, 4000)], { A1: 'Varsity' }, inp, today, []));
+  assert.ok(!f.length || !f[0].makeupFor);
+  assert.ok(!g.planFlagMessage({ athlete: 'X', date: fri, sessionType: 'Practice', flag: 'f', entryIds: ['E1'] }, 'u').blocks[1].elements.some((b) => b.action_id === 'plan_makeup'));
+  // The button: a coach turns the Practice entries into a make-up and clears the flag.
+  const row = { 'Entry ID': 'EP', 'Session type': 'Practice', Status: 'Full', 'Review status': 'Auto Modified' };
+  const d = g.decidePlanFlagAction(row, 'makeup', 'U1', ['U1'], '2026-12-10');
+  assert.strictEqual(d.status, 'ok');
+  assert.strictEqual(d.set['Session type'], 'Make-up');
+  assert.strictEqual(g.dayKey_(d.set['Make-up for date']), '2026-12-10');
+  assert.strictEqual(d.set['Review status'], 'Reviewed, Full');
+  assert.strictEqual(g.decidePlanFlagAction(Object.assign({}, row, { 'Review status': 'Reviewed, Full' }), 'makeup', 'U1', ['U1'], '2026-12-10').status, 'already');
+  assert.strictEqual(g.decidePlanFlagAction(row, 'makeup', 'U9', ['U1'], '2026-12-10').status, 'forbidden');
+  assert.strictEqual(g.decidePlanFlagAction(Object.assign({}, row, { 'Session type': 'OYO' }), 'makeup', 'U1', ['U1'], '2026-12-10').status, 'error');
+});
+
 test('plan flag buttons: coaches only, first press wins, what each press writes', () => {
   const coaches = Array.from(g.slackCoachIds_({ 'slack.coach_ids': 'U1, U2;U3' }));
   assert.deepStrictEqual(coaches, ['U1', 'U2', 'U3']);

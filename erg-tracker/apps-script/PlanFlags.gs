@@ -125,10 +125,43 @@ function pendingPlanFlags(entries, intervals, squads, inp, today, posted, settle
       entryIds: hit.map(function (x) { return x.e['Entry ID']; }), entryId: hit[0].e['Entry ID'],
       missedIds: hit.filter(function (x) { return x.missed; }).map(function (x) { return x.e['Entry ID']; }),
       athlete: g.first.Athlete, date: hit[0].e.Date, sessionType: hit[0].e['Session type'], flag: reasons.join('. '),
-      detail: planFlagDetails_(hit, byEntry)
+      detail: planFlagDetails_(hit, byEntry),
+      makeupFor: planMakeupGuess_(g, hit, byEntry, squads[g.first['Athlete ID']], inp, entries)
     });
   });
   return out;
+}
+
+/**
+ * Does a flagged practice day look like the make-up for an earlier day the athlete missed (David, 2026-12-12: Dec 11
+ * logs were all Thursday's workout)? Returns that day as 'yyyy-mm-dd' when she has no practice or make-up for it within
+ * the last 7 days and every flagged entry matches a workout planned that day exactly; else ''. Newest day wins. Pure.
+ */
+function planMakeupGuess_(g, hit, byEntry, squad, inp, entries) {
+  if (g.out) return '';
+  var rows = hit.filter(function (x) { return String(x.e['Session type']) === 'Practice' && !x.warmCool; });
+  if (!rows.length) return '';
+  var athleteId = String(g.first['Athlete ID']);
+  var busy = {};
+  entries.forEach(function (e) {
+    if (String(e['Athlete ID']) !== athleteId || !isDate_(e.Date)) return;
+    var t = String(e['Session type']), st = String(e.Status);
+    if (t === 'Practice' && st !== 'Out' && st !== 'Missed') busy[dayKey_(e.Date)] = true;
+    if (t === 'Make-up' && isDate_(e['Make-up for date'])) busy[dayKey_(e['Make-up for date'])] = true;
+  });
+  var p = String(g.day).split('-');
+  for (var k = 1; k <= 7; k++) {
+    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) - k);
+    var key = dayKey_(d);
+    if (busy[key]) continue;
+    var all = rows.every(function (x) {
+      var fake = Object.assign({}, x.e, { 'Session type': 'Make-up', 'Make-up for date': d });
+      var b = plannedBest(fake, squad, inp.schedule, inp.workouts, byEntry[x.e['Entry ID']] || []);
+      return !!(b && b.pieces.length && b.exact);
+    });
+    if (all) return key;
+  }
+  return '';
 }
 
 /** A day's work of at least this share of the plan counts as the full workout even when its pieces are shaped differently (David, 2026-11-23). */
@@ -541,6 +574,12 @@ function planFlagMessage(item, sheetUrl, updated) {
   var ids = (item.entryIds || [item.entryId]).join(',');
   var buttons = [{ type: 'button', action_id: 'plan_confirm', value: ids, text: { type: 'plain_text', text: 'Mark Modified' } }];
   if (underHalf) buttons.push({ type: 'button', action_id: 'plan_missed', value: ids, text: { type: 'plain_text', text: 'Mark Missed' } });
+  if (item.makeupFor) {
+    var mp = String(item.makeupFor).split('-');
+    var mday = planFlagDay_(new Date(Number(mp[0]), Number(mp[1]) - 1, Number(mp[2])));
+    text += '\nLooks like the make-up for ' + mday + '\'s workout.';
+    buttons.push({ type: 'button', action_id: 'plan_makeup', value: ids + '|' + item.makeupFor, text: { type: 'plain_text', text: 'Make-up for ' + mday } });
+  }
   buttons.push({ type: 'button', action_id: 'plan_full', value: ids, text: { type: 'plain_text', text: 'Keep Completed' } });
   buttons.push({ type: 'button', action_id: 'plan_open', url: sheetUrl, text: { type: 'plain_text', text: 'Open in Sheet' } });
   return { text: text, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: text } }, { type: 'actions', elements: buttons }] };
@@ -556,11 +595,17 @@ function slackCoachIds_(settings) {
  * 'full' (since 2026-11-17), and 'modified' and 'reviewed' from older messages. Returns
  * { status: 'forbidden' | 'missing' | 'already' | 'ok', set } where `set` holds the cells to write on 'ok'.
  */
-function decidePlanFlagAction(row, op, slackUserId, coachIds) {
+function decidePlanFlagAction(row, op, slackUserId, coachIds, makeupFor) {
   if (!slackUserId || coachIds.indexOf(String(slackUserId)) < 0) return { status: 'forbidden' };
   if (!row) return { status: 'missing' };
   var review = String(row['Review status'] || '').trim();
-  if (['confirm', 'full', 'modified', 'reviewed', 'missed'].indexOf(op) < 0) return { status: 'error', error: 'unknown action' };
+  if (['confirm', 'full', 'modified', 'reviewed', 'missed', 'makeup'].indexOf(op) < 0) return { status: 'error', error: 'unknown action' };
+  if (op === 'makeup') {
+    var mp = String(makeupFor || '').split('-');
+    if (mp.length !== 3 || String(row['Session type']) !== 'Practice') return { status: 'error', error: 'not a practice entry or no make-up day' };
+    if (review !== PLAN_FLAG_AUTO && review !== '') return { status: 'already', reviewStatus: review };
+    return { status: 'ok', mark: 'Make-up', set: { 'Session type': 'Make-up', 'Make-up for date': new Date(Number(mp[0]), Number(mp[1]) - 1, Number(mp[2])), 'Review status': PLAN_FLAG_REVIEWED } };
+  }
   if (op === 'missed' && (review === PLAN_FLAG_AUTO || review === '')) return { status: 'ok', mark: 'Missed', set: { 'Status': 'Missed', 'Review status': PLAN_FLAG_MISSED } };
   if (review === PLAN_FLAG_AUTO) {
     var wasMissed = String(row.Status) === 'Missed';
@@ -980,14 +1025,16 @@ function applyPlanFlagAction_(body) {
   var lock = lockTry_('applyPlanFlagAction_', 30000);
   if (!lock) return { status: 'busy' };
   try {
-    var ids = String(body.entryId || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+    var idPart = String(body.entryId || '').split('|');   // 'E1,E2|2026-12-10': the make-up button adds its day
+    var makeupFor = idPart[1] || '';
+    var ids = idPart[0].split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x; });
     if (!ids.length) return { status: 'missing' };
     var coachIds = slackCoachIds_(getSettings());
     var who = 'Slack, ' + String(body.slackName || body.slackUserId).slice(0, 40);
     var first = null, changed = 0;
     ids.forEach(function (id) {
       var entry = entryRowById_(id);
-      var d = decidePlanFlagAction(entry, body.op, body.slackUserId, coachIds);
+      var d = decidePlanFlagAction(entry, body.op, body.slackUserId, coachIds, makeupFor);
       if (!first) first = d;
       if (d.status !== 'ok') return;
       writeEntryCells_(entry, d.set, who, 'plan flag button');
