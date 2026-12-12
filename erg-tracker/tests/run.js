@@ -1262,6 +1262,55 @@ test('incomplete workouts (David, 2026-11-17): stopped early, best of several wo
   assert.strictEqual(g.decidePlanFlagAction(auto, 'full', 'U9', ['U1']).status, 'forbidden');
 });
 
+test('plan check: a Friday log that is exactly Thursday\'s workout offers a make-up button (David, 2026-12-12)', () => {
+  const D = (y, m, d, h) => new Date(y, m - 1, d, h || 0);
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const W = [
+    { 'Workout ID': 'T1', Name: '15:00 Warm Up', 'Piece #': 1, Reps: 1, 'Work type': 'Time', Work: '15:00', Rest: '', Zone: 'Aerobic', Activity: 'Erg (RowErg)' },
+    { 'Workout ID': 'T2', Name: '2k Pacing', 'Piece #': 1, Reps: 4, 'Work type': 'Distance', Work: '1000', Rest: '5:00', Zone: 'Aerobic', Activity: 'Erg (RowErg)' },
+    { 'Workout ID': 'FR', Name: 'Recovery Steady', 'Piece #': 1, Reps: 1, 'Work type': 'Open', Work: '60:00', Rest: '', Zone: '', Activity: 'Any activity' }
+  ];
+  const thu = D(2026, 12, 10), fri = D(2026, 12, 11);
+  const sched = [
+    { Date: thu, Squad: 'All', Session: 'Practice', 'Workout ID': 'T1', Published: true, Order: 1 },
+    { Date: thu, Squad: 'All', Session: 'Practice', 'Workout ID': 'T2', Published: true, Order: 2 },
+    { Date: fri, Squad: 'All', Session: 'Practice', 'Workout ID': 'FR', Published: true, Order: 1 }
+  ];
+  const mk = (id, date, extra) => Object.assign({ 'Entry ID': id, 'Athlete ID': 'A1', Athlete: 'Fake One', Date: date, 'Session type': 'Practice', Status: 'Full', 'Review status': '', Activity: 'Erg (RowErg)', 'Submitted at': '2026-12-11 18:00' }, extra || {});
+  const iv = (id, n, sec, m) => ({ 'Entry ID': id, 'Interval #': n, 'Work s': sec, 'Work m': m });
+  const warm = mk('EW', fri), pace = mk('EP', fri);
+  const ivs = [iv('EW', 1, 900, 3000)].concat([1, 2, 3, 4].map((n) => iv('EP', n, 270, 1000)));
+  const inp = { schedule: sched, workouts: W, benchmarks: [], settings: {}, practices: [] };
+  const today = D(2026, 12, 12, 9);
+  const run = (entries) => plain(g.pendingPlanFlags(entries, ivs, { A1: 'Varsity' }, inp, today, []));
+  let f = run([warm, pace]);
+  assert.strictEqual(f.length, 1, 'the open Friday plan flags 19 of 60 minutes');
+  assert.strictEqual(f[0].makeupFor, '2026-12-10', 'every piece is exactly Thursday\'s workout and she has nothing for Thursday');
+  const msg = g.planFlagMessage(Object.assign({}, f[0], { date: fri }), 'https://sheet.example');
+  assert.ok(/Looks like the make-up for Thu Dec 10's workout\./.test(msg.text), msg.text);
+  const btn = msg.blocks[1].elements.filter((b) => b.action_id === 'plan_makeup')[0];
+  assert.strictEqual(btn.value, 'EW,EP|2026-12-10');
+  assert.strictEqual(btn.text.text, 'Make-up for Thu Dec 10');
+  // She already has a Thursday practice entry: no guess.
+  f = run([warm, pace, mk('ETH', thu)]);
+  assert.ok(!f.length || !f[0].makeupFor, 'Thursday is not missed');
+  // A log that is not Thursday's workout: no guess, no button.
+  const odd = mk('EO', fri);
+  f = plain(g.pendingPlanFlags([odd], [iv('EO', 1, 1200, 4000)], { A1: 'Varsity' }, inp, today, []));
+  assert.ok(!f.length || !f[0].makeupFor);
+  assert.ok(!g.planFlagMessage({ athlete: 'X', date: fri, sessionType: 'Practice', flag: 'f', entryIds: ['E1'] }, 'u').blocks[1].elements.some((b) => b.action_id === 'plan_makeup'));
+  // The button: a coach turns the Practice entries into a make-up and clears the flag.
+  const row = { 'Entry ID': 'EP', 'Session type': 'Practice', Status: 'Full', 'Review status': 'Auto Modified' };
+  const d = g.decidePlanFlagAction(row, 'makeup', 'U1', ['U1'], '2026-12-10');
+  assert.strictEqual(d.status, 'ok');
+  assert.strictEqual(d.set['Session type'], 'Make-up');
+  assert.strictEqual(g.dayKey_(d.set['Make-up for date']), '2026-12-10');
+  assert.strictEqual(d.set['Review status'], 'Reviewed, Full');
+  assert.strictEqual(g.decidePlanFlagAction(Object.assign({}, row, { 'Review status': 'Reviewed, Full' }), 'makeup', 'U1', ['U1'], '2026-12-10').status, 'already');
+  assert.strictEqual(g.decidePlanFlagAction(row, 'makeup', 'U9', ['U1'], '2026-12-10').status, 'forbidden');
+  assert.strictEqual(g.decidePlanFlagAction(Object.assign({}, row, { 'Session type': 'OYO' }), 'makeup', 'U1', ['U1'], '2026-12-10').status, 'error');
+});
+
 test('plan flag buttons: coaches only, first press wins, what each press writes', () => {
   const coaches = Array.from(g.slackCoachIds_({ 'slack.coach_ids': 'U1, U2;U3' }));
   assert.deepStrictEqual(coaches, ['U1', 'U2', 'U3']);
@@ -2453,6 +2502,23 @@ test('plan check: settle wait, minutes wording, copies and stale flags (David, 2
   const items = (list) => list.map((e, i) => ({ e, ivs: [lbIv, phIv][i], i, t: 0 }));
   assert.deepStrictEqual(Array.from(g.planDedupeItems_(items([lb, ph]))).map((x) => x.e['Entry ID']), ['P1'], 'the entry with more pieces is kept');
   assert.strictEqual(g.planDedupeItems_(items([lb, Object.assign({}, ph, { Source: 'Logbook' })])).length, 2, 'same source: both stay');
+  // A finished single piece next to a longer entry that starts the same way is a reset split, not a copy (Dec 10: 1000m, then 3 x 1000m).
+  const one = [iv('S1', 1, 269.9, 1000)], three = [269.9, 267.4, 265.5].map((s, n) => iv('S2', n + 1, s, 1000));
+  const sp = (id, src, set, mk) => Object.assign(entry(id, '2026-12-10 18:59', { Source: src }), { 'Main set': set });
+  const reset = (a, b) => g.planDedupeItems_([{ e: a, ivs: one, i: 0, t: 0 }, { e: b, ivs: three, i: 1, t: 0 }]).length;
+  assert.strictEqual(reset(sp('S1', 'Logbook', 'FixedDistanceSplits'), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook single piece stays');
+  assert.strictEqual(reset(sp('S1', 'Slack', '1000m'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 2, 'photo titled 1000m stays');
+  assert.strictEqual(reset(Object.assign(sp('S1', 'Logbook', 'first 1k'), { 'Logbook type': 'FixedDistanceSplits' }), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook single piece with a comment stays (type read from Logbook type)');
+  // Review 12/11: more single-piece titles and Logbook types count as whole; interval and untitled still do not.
+  ['1,000m', '1000 meters', '1k', '1 x 1000m', '1000m Row', '4:30', '4:30.0', '1:00:00', "20'", '20 min'].forEach((t) =>
+    assert.strictEqual(reset(sp('S1', 'Slack', t), sp('S2', 'Logbook', 'FixedDistanceInterval')), 2, 'photo titled ' + t + ' stays'));
+  ['FixedTimeSplits', 'JustRow', 'FixedCalorie', 'FixedWattMinute'].forEach((t) =>
+    assert.strictEqual(reset(Object.assign(sp('S1', 'Logbook', ''), { 'Logbook type': t }), sp('S2', 'Slack', '3x1000m/5:00r')), 2, 'Logbook ' + t + ' stays'));
+  ['3x1000m', '4 x 1000m', '1000m/5:00r', 'FixedDistanceInterval'].forEach((t) =>
+    assert.strictEqual(reset(sp('S1', 'Slack', t), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, t + ' is still a copy'));
+  assert.strictEqual(reset(Object.assign(sp('S1', 'Logbook', ''), { 'Logbook type': 'FixedDistanceInterval' }), sp('S2', 'Slack', '3x1000m/5:00r')), 1, 'a Logbook interval result can be cut short by Concept2, so it is still a copy');
+  assert.strictEqual(reset(sp('S1', 'Slack', '4x1000m/5:00r'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'cut-off look at an interval workout is still a copy');
+  assert.strictEqual(reset(sp('S1', 'Slack', 'Erg screen photo'), sp('S2', 'Logbook', 'FixedDistanceInterval')), 1, 'untitled photo is still a copy');
   // Repeat pieces within 2% are different workouts, not copies (0.5 s and 2 m is the rule).
   const nearIv = [1, 2, 3, 4].map((n) => iv('P1', n, 241.5, 929));
   assert.strictEqual(g.planDedupeItems_([{ e: lb, ivs: lbIv, i: 0, t: 0 }, { e: ph, ivs: nearIv, i: 1, t: 0 }]).length, 2, 'close but different pieces both count');
