@@ -1383,6 +1383,12 @@ test('slack buttons: signature, coach check by the Sheet, first press wins, mess
   assert.strictEqual(w.calls[0].body.op, 'reviewed');
   assert.ok(/Looks right, marked by coach\.one/.test(w.calls[1].body.text));
 
+  w = world({ status: 'ok', mark: 'Make-up' });
+  await handleSlackAction(press({ action_id: 'plan_makeup', value: 'E0007,E0008|2026-12-10' }), env, w.deps);
+  assert.strictEqual(w.calls[0].body.op, 'makeup');
+  assert.strictEqual(w.calls[0].body.entryId, 'E0007,E0008|2026-12-10', 'the make-up day travels with the Entry IDs');
+  assert.ok(/Saved as a make-up by coach\.one/.test(w.calls[1].body.text));
+
   // Since 2026-11-17 the entry is already Modified: Confirm Modified or Set back to Full, for one or several entries.
   w = world({ status: 'ok' });
   await handleSlackAction(press({ action_id: 'plan_confirm', value: 'E0007,E0008' }), env, w.deps);
